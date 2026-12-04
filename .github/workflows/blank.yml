@@ -31,13 +31,16 @@ jobs:
       - name: Preparar projeto
         run: |
           mkdir -p projeto/www
-          unzip -o Alma_Bizarra_com_atualizador.zip -d extraido
+          unzip -o "Alma_bizarro_com_atualizador-1.zip" -d extraido
           HTML=$(find extraido -type f -name "*.html" | head -n 1)
+
           if [ -z "$HTML" ]; then
             echo "Arquivo HTML não encontrado"
             exit 1
           fi
+
           cp "$HTML" projeto/www/index.html
+
           cd projeto
           npm init -y
           npm install @capacitor/core
