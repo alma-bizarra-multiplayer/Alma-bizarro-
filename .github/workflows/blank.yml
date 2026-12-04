@@ -28,10 +28,14 @@ jobs:
       - name: Configurar Android
         uses: android-actions/setup-android@v3
 
+      - name: Aceitar licenças Android
+        run: yes | sdkmanager --licenses
+
       - name: Preparar projeto
         run: |
           mkdir -p projeto/www
           unzip -o "Alma_bizarro_com_atualizador-1.zip" -d extraido
+
           HTML=$(find extraido -type f -name "*.html" | head -n 1)
 
           if [ -z "$HTML" ]; then
