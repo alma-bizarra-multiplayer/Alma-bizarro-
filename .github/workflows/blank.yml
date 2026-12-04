@@ -77,6 +77,56 @@ jobs:
           npx cap add android
           npx cap sync android
 
+      - name: Colocar nova capa como ícone
+        run: |
+          pip install pillow
+
+          python - <<'PY'
+          from PIL import Image
+          import os
+
+          arquivo = "a_dramatic_stylized_anime_roblox_game_cover_artwo.png"
+
+          if not os.path.isfile(arquivo):
+              raise SystemExit("Imagem da capa não encontrada!")
+
+          imagem = Image.open(arquivo).convert("RGBA")
+
+          tamanho = min(imagem.size)
+          esquerda = (imagem.width - tamanho) // 2
+          cima = (imagem.height - tamanho) // 2
+
+          imagem = imagem.crop((
+              esquerda, cima,
+              esquerda + tamanho, cima + tamanho
+          ))
+
+          tamanhos = {
+              "mipmap-mdpi": 48,
+              "mipmap-hdpi": 72,
+              "mipmap-xhdpi": 96,
+              "mipmap-xxhdpi": 144,
+              "mipmap-xxxhdpi": 192
+          }
+
+          base = "projeto/android/app/src/main/res"
+
+          for pasta, tamanho in tamanhos.items():
+              destino = os.path.join(base, pasta)
+              os.makedirs(destino, exist_ok=True)
+
+              icone = imagem.resize(
+                  (tamanho, tamanho),
+                  Image.Resampling.LANCZOS
+              )
+
+              icone.save(os.path.join(destino, "ic_launcher.png"))
+              icone.save(os.path.join(destino, "ic_launcher_round.png"))
+
+          print("Nova capa aplicada!")
+
+          PY
+
       - name: Gerar APK
         working-directory: projeto/android
         run: |
