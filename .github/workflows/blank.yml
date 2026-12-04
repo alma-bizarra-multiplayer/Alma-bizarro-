@@ -1,142 +1,69 @@
 
-name: Gerar APK Alma Bizarra
-
-on:
-  workflow_dispatch:
-  push:
-    branches: [main]
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-
-    steps:
-      - name: Baixar arquivos
-        uses: actions/checkout@v4
-
-      - name: Configurar Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Configurar Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Instalar SDK Android
+      - name: Corrigir ícone Alma Bizarra
         run: |
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "SDKMANAGER não encontrado"
-            exit 1
-          fi
-
-          yes | "$SDKMANAGER" --licenses
-
-          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-
-      - name: Preparar projeto
-        run: |
-          ZIP="Alma_Bizarra_com_atualizador-1.zip"
-
-          if [ ! -f "$ZIP" ]; then
-            echo "ZIP não encontrado!"
-            exit 1
-          fi
-
-          mkdir -p extraido projeto/www
-
-          unzip -o "$ZIP" -d extraido
-
-          HTML=$(find extraido -type f -iname "index.html" | head -n 1)
-
-          if [ -z "$HTML" ]; then
-            echo "index.html não encontrado!"
-            exit 1
-          fi
-
-          PASTA=$(dirname "$HTML")
-          cp -a "$PASTA"/. projeto/www/
-
-          cd projeto
-
-          npm init -y
-
-          npm install @capacitor/core@6.1.2
-          npm install @capacitor/android@6.1.2
-          npm install -D @capacitor/cli@6.1.2
-
-          npx cap init "Alma Bizarra" "com.almabizarra.game" --web-dir www
-
-          npx cap add android
-          npx cap sync android
-
-      - name: Colocar nova capa como ícone
-        run: |
-          pip install pillow
+          python -m pip install pillow
 
           python - <<'PY'
-          from PIL import Image
-          import os
+          from PIL import Image, ImageOps
+          from pathlib import Path
 
-          arquivo = "a_dramatic_stylized_anime_roblox_game_cover_artwo.png"
+          nome = "a_dramatic_stylized_anime_roblox_game_cover_artwo.png"
 
-          if not os.path.isfile(arquivo):
-              raise SystemExit("Imagem da capa não encontrada!")
+          arquivos = list(Path(".").rglob(nome))
+          arquivos = [p for p in arquivos if ".git" not in p.parts]
 
-          imagem = Image.open(arquivo).convert("RGBA")
+          if not arquivos:
+              raise SystemExit("ERRO: PNG não encontrado no repositório!")
 
-          tamanho = min(imagem.size)
-          esquerda = (imagem.width - tamanho) // 2
-          cima = (imagem.height - tamanho) // 2
+          imagem = Image.open(arquivos[0]).convert("RGBA")
 
-          imagem = imagem.crop((
-              esquerda, cima,
-              esquerda + tamanho, cima + tamanho
-          ))
+          base = Path("projeto/android/app/src/main/res")
 
-          tamanhos = {
-              "mipmap-mdpi": 48,
-              "mipmap-hdpi": 72,
-              "mipmap-xhdpi": 96,
-              "mipmap-xxhdpi": 144,
-              "mipmap-xxxhdpi": 192
+          densidades = {
+              "mdpi": 48,
+              "hdpi": 72,
+              "xhdpi": 96,
+              "xxhdpi": 144,
+              "xxxhdpi": 192
           }
 
-          base = "projeto/android/app/src/main/res"
+          for densidade, tamanho in densidades.items():
+              pasta = base / f"mipmap-{densidade}"
+              pasta.mkdir(parents=True, exist_ok=True)
 
-          for pasta, tamanho in tamanhos.items():
-              destino = os.path.join(base, pasta)
-              os.makedirs(destino, exist_ok=True)
-
-              icone = imagem.resize(
+              icone = ImageOps.fit(
+                  imagem,
                   (tamanho, tamanho),
-                  Image.Resampling.LANCZOS
+                  method=Image.Resampling.LANCZOS
               )
 
-              icone.save(os.path.join(destino, "ic_launcher.png"))
-              icone.save(os.path.join(destino, "ic_launcher_round.png"))
+              icone.save(pasta / "ic_launcher.png")
+              icone.save(pasta / "ic_launcher_round.png")
 
-          print("Nova capa aplicada!")
+          adaptativos = {
+              "mdpi": 108,
+              "hdpi": 162,
+              "xhdpi": 216,
+              "xxhdpi": 324,
+              "xxxhdpi": 432
+          }
 
+          for densidade, tamanho in adaptativos.items():
+              pasta = base / f"mipmap-{densidade}"
+              icone = Image.new("RGBA", (tamanho, tamanho), (0, 0, 0, 0))
+
+              conteudo = ImageOps.contain(
+                  imagem,
+                  (int(tamanho * 0.66), int(tamanho * 0.66)),
+                  method=Image.Resampling.LANCZOS
+              )
+
+              x = (tamanho - conteudo.width) // 2
+              y = (tamanho - conteudo.height) // 2
+              icone.alpha_composite(conteudo, (x, y))
+
+              icone.save(pasta / "ic_launcher_foreground.png")
+
+          print("ÍCONES NOVOS INSTALADOS COM SUCESSO!")
           PY
-
-      - name: Gerar APK
-        working-directory: projeto/android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug
-
-      - name: Disponibilizar APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Alma-Bizarra-APK
-          path: projeto/android/app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
           
