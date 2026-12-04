@@ -1,65 +1,52 @@
 
-name: Gerar APK Alma Bizarra
+name: Preparar jogo
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches:
+      - main
 
 jobs:
-  build:
+  preparar-projeto:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar arquivos
+      - name: Baixar arquivos do repositório
         uses: actions/checkout@v4
 
-      - name: Configurar Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
+      - name: Preparar projeto
+        run: |
+          mkdir -p projeto/www
+          mkdir -p extra
+          unzip -o Alma_Bizarra_com_atualizador-1.zip -d extra
+
+          echo "Arquivos extraídos:"
+          ls -la extra
+
+          if [ -d "extra/www" ]; then
+            cp -r extra/www/. projeto/www/
+          else
+            cp -r extra/. projeto/www/
+          fi
 
       - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
 
       - name: Configurar Android
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
 
-      - name: Preparar projeto
+      - name: Preparar informações
         run: |
-          mkdir -p projeto/www
-          unzip -o "Alma_bizarro_com_atualizador-1.zip" -d extraido
+          echo "Projeto preparado com sucesso!"
+          ls -la projeto/www
 
-          HTML=$(find extraido -type f -name "*.html" | head -n 1)
-
-          if [ -z "$HTML" ]; then
-            echo "Arquivo HTML não encontrado"
-            exit 1
-          fi
-
-          cp "$HTML" projeto/www/index.html
-
-          cd projeto
-          npm init -y
-          npm install @capacitor/core
-          npm install -D @capacitor/cli
-          npx cap init "Alma Bizarra" "com.almabizarra.game" --web-dir www
-          npm install @capacitor/android
-          npx cap add android
-          npx cap sync android
-
-      - name: Gerar APK
-        working-directory: projeto/android
-        run: |
-          chmod +x gradlew
-          ./gradlew assembleDebug
-
-      - name: Salvar APK
+      - name: Salvar arquivos
         uses: actions/upload-artifact@v4
         with:
-          name: Alma-Bizarra-APK
-          path: projeto/android/app/build/outputs/apk/debug/app-debug.apk
+          name: Alma-Bizarra-Projeto
+          path: projeto/
           
