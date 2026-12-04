@@ -1,54 +1,46 @@
 
-name: Preparar jogo
+name: Gerar APK Alma Bizarra
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
 
 jobs:
-  preparar-projeto:
+  build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar arquivos do repositório
+      - name: Baixar projeto
         uses: actions/checkout@v4
-
-      - name: Preparar projeto
-        run: |
-          mkdir -p projeto/www
-          mkdir -p extra
-          unzip -o Alma_Bizarra_com_atualizador-1.zip -d extra
-
-          echo "Arquivos extraídos:"
-          ls -la extra
-
-          if [ -d "extra/www" ]; then
-            cp -r extra/www/. projeto/www/
-          else
-            cp -r extra/. projeto/www/
-          fi
 
       - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: 21
 
-      - name: Configurar Android
-        uses: android-actions/setup-android@v3
+      - name: Configurar Node
+        uses: actions/setup-node@v4
         with:
-          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+          node-version: 20
 
-      - name: Preparar informações
+      - name: Instalar dependências
+        run: npm install
+
+      - name: Preparar Android
         run: |
-          echo "Projeto preparado com sucesso!"
-          ls -la projeto/www
+          npm install @capacitor/android
+          npx cap add android || true
+          npx cap sync android
 
-      - name: Salvar arquivos
+      - name: Gerar APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: Alma-Bizarra-Projeto
-          path: projeto/
+          name: Alma-Bizarra-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           
