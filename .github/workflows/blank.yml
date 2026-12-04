@@ -26,10 +26,7 @@ jobs:
           java-version: 17
 
       - name: Configurar Android
-        uses: android-actions/setup-android@v3
-
-      - name: Aceitar licenças Android
-        run: yes | sdkmanager --licenses
+        uses: android-actions/setup-android@v4
 
       - name: Preparar projeto
         run: |
