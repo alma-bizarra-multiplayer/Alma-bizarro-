@@ -14,17 +14,6 @@ jobs:
       - name: Baixar arquivos
         uses: actions/checkout@v4
 
-      - name: Preparar jogo
-        run: |
-          mkdir -p projeto/www
-          unzip -o Alma_Bizarra_com_atualizador.zip -d extraido
-          HTML=$(find extraido -type f -name "*.html" | head -n 1)
-          if [ -z "$HTML" ]; then
-            echo "Nenhum arquivo HTML encontrado no ZIP"
-            exit 1
-          fi
-          cp "$HTML" projeto/www/index.html
-
       - name: Configurar Node
         uses: actions/setup-node@v4
         with:
@@ -36,9 +25,20 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Instalar Capacitor
-        working-directory: projeto
+      - name: Configurar Android
+        uses: android-actions/setup-android@v3
+
+      - name: Preparar projeto
         run: |
+          mkdir -p projeto/www
+          unzip -o Alma_Bizarra_com_atualizador.zip -d extraido
+          HTML=$(find extraido -type f -name "*.html" | head -n 1)
+          if [ -z "$HTML" ]; then
+            echo "Arquivo HTML não encontrado"
+            exit 1
+          fi
+          cp "$HTML" projeto/www/index.html
+          cd projeto
           npm init -y
           npm install @capacitor/core
           npm install -D @capacitor/cli
