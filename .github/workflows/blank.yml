@@ -28,10 +28,12 @@ jobs:
       - name: Configurar Android
         uses: android-actions/setup-android@v3
 
+      - name: Aceitar licenças Android
+        run: yes | sdkmanager --licenses
+
       - name: Preparar projeto
         run: |
           echo "Procurando arquivo ZIP..."
-
           ls -la
 
           ZIP="Alma_Bizarra_com_atualizador-1.zip"
@@ -46,7 +48,6 @@ jobs:
           unzip -o "$ZIP" -d extraido
 
           echo "Procurando index.html..."
-
           HTML=$(find extraido -type f -iname "index.html" | head -n 1)
 
           if [ -z "$HTML" ]; then
@@ -55,7 +56,6 @@ jobs:
           fi
 
           PASTA=$(dirname "$HTML")
-
           cp -a "$PASTA"/. projeto/www/
 
           cd projeto
@@ -70,7 +70,6 @@ jobs:
           npm install @capacitor/android@6.1.2
 
           npx cap add android
-
           npx cap sync android
 
       - name: Gerar APK
@@ -79,7 +78,7 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Salvar APK
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
           name: Alma-Bizarra-APK
