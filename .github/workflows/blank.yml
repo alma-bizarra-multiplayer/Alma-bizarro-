@@ -11,13 +11,8 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar arquivos do repositorio
+      - name: Baixar arquivos
         uses: actions/checkout@v4
-
-      - name: Configurar Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
 
       - name: Configurar Java
         uses: actions/setup-java@v4
@@ -25,36 +20,66 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
       - name: Configurar Android
-        uses: android-actions/setup-android@v3
+        run: |
+          set -e
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
+          fi
+
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "ERRO: sdkmanager nao encontrado!"
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --licenses || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Instalar ferramentas
         run: |
           sudo apt-get update
           sudo apt-get install -y unzip python3-pip
           python3 -m pip install --break-system-packages pillow
-          yes | sdkmanager --licenses || true
-          sdkmanager --install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Preparar projeto
+      - name: Extrair e preparar jogo
         run: |
-          if [ ! -f "Alma_Bizarra_com_atualizador-1.zip" ]; then
-            echo "ERRO: ZIP do jogo nao encontrado!"
+          set -e
+
+          ZIP="Alma_Bizarra_com_atualizador-1.zip"
+
+          if [ ! -f "$ZIP" ]; then
+            echo "ERRO: Arquivo $ZIP nao encontrado!"
+            ls -la
             exit 1
           fi
 
           mkdir -p extra projeto/www
 
-          unzip -o "Alma_Bizarra_com_atualizador-1.zip" -d extra
+          unzip -o "$ZIP" -d extra
 
           INDEX_FILE=$(find extra -type f -name "index.html" -print -quit)
 
           if [ -z "$INDEX_FILE" ]; then
             echo "ERRO: index.html nao encontrado dentro do ZIP!"
+            find extra -maxdepth 3 -type f | head -n 50
             exit 1
           fi
 
           cp -a "$(dirname "$INDEX_FILE")/." projeto/www/
+
+          if [ ! -f projeto/www/index.html ]; then
+            echo "ERRO: Nao foi possivel preparar os arquivos do jogo!"
+            exit 1
+          fi
+
+          cd projeto
 
           npm init -y
           npm install @capacitor/core@6.1.2 @capacitor/cli@6.1.2 @capacitor/android@6.1.2
@@ -63,78 +88,65 @@ jobs:
           npx cap add android
           npx cap sync android
 
-      - name: Configurar icone Alma Bizarra
+      - name: Colocar imagem como icone
         run: |
+          set -e
+
           python3 - <<'PY'
           from PIL import Image, ImageOps
           from pathlib import Path
-          import xml.etree.ElementTree as ET
 
           nome = "a_dramatic_stylized_anime_roblox_game_cover_artwo.png"
 
-          arquivos = [
+          imagens = [
               p for p in Path(".").rglob(nome)
               if ".git" not in p.parts and "projeto" not in p.parts
           ]
 
-          if not arquivos:
-              raise SystemExit("ERRO: A imagem PNG nao foi encontrada!")
+          if not imagens:
+              raise SystemExit("ERRO: A imagem do icone nao foi encontrada!")
 
-          imagem = Image.open(arquivos[0]).convert("RGBA")
-
+          imagem = Image.open(imagens[0]).convert("RGBA")
           res = Path("projeto/android/app/src/main/res")
 
-          densidades = {
-              "mdpi": 48,
-              "hdpi": 72,
-              "xhdpi": 96,
-              "xxhdpi": 144,
-              "xxxhdpi": 192
+          tamanhos = {
+              "mdpi": (48, 108),
+              "hdpi": (72, 162),
+              "xhdpi": (96, 216),
+              "xxhdpi": (144, 324),
+              "xxxhdpi": (192, 432)
           }
 
-          adaptativos = {
-              "mdpi": 108,
-              "hdpi": 162,
-              "xhdpi": 216,
-              "xxhdpi": 324,
-              "xxxhdpi": 432
-          }
-
-          for densidade, tamanho in densidades.items():
+          for densidade, (normal, adaptativo) in tamanhos.items():
               pasta = res / f"mipmap-{densidade}"
               pasta.mkdir(parents=True, exist_ok=True)
 
               icone = ImageOps.fit(
                   imagem,
-                  (tamanho, tamanho),
+                  (normal, normal),
                   method=Image.Resampling.LANCZOS
               )
 
               icone.save(pasta / "ic_launcher.png")
               icone.save(pasta / "ic_launcher_round.png")
 
-          for densidade, tamanho in adaptativos.items():
-              pasta = res / f"mipmap-{densidade}"
-              pasta.mkdir(parents=True, exist_ok=True)
-
               foreground = Image.new(
-                  "RGBA", (tamanho, tamanho), (0, 0, 0, 0)
+                  "RGBA", (adaptativo, adaptativo), (0, 0, 0, 0)
               )
 
               conteudo = ImageOps.contain(
                   imagem,
-                  (int(tamanho * 0.66), int(tamanho * 0.66)),
+                  (int(adaptativo * 0.66), int(adaptativo * 0.66)),
                   method=Image.Resampling.LANCZOS
               )
 
-              x = (tamanho - conteudo.width) // 2
-              y = (tamanho - conteudo.height) // 2
-
+              x = (adaptativo - conteudo.width) // 2
+              y = (adaptativo - conteudo.height) // 2
               foreground.alpha_composite(conteudo, (x, y))
               foreground.save(pasta / "ic_launcher_foreground.png")
 
-          adapt_dir = res / "mipmap-anydpi-v26"
-          adapt_dir.mkdir(parents=True, exist_ok=True)
+          adapt = res / "mipmap-anydpi-v26"
+          adapt.mkdir(parents=True, exist_ok=True)
 
           xml = '''<?xml version="1.0" encoding="utf-8"?>
           <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
@@ -143,21 +155,21 @@ jobs:
           </adaptive-icon>
           '''
 
-          (adapt_dir / "ic_launcher.xml").write_text(xml)
-          (adapt_dir / "ic_launcher_round.xml").write_text(xml)
+          (adapt / "ic_launcher.xml").write_text(xml)
+          (adapt / "ic_launcher_round.xml").write_text(xml)
 
           values = res / "values"
           values.mkdir(parents=True, exist_ok=True)
 
-          colors = '''<?xml version="1.0" encoding="utf-8"?>
+          (values / "ic_launcher_background.xml").write_text(
+              '''<?xml version="1.0" encoding="utf-8"?>
           <resources>
               <color name="ic_launcher_background">#17121F</color>
           </resources>
           '''
+          )
 
-          (values / "ic_launcher_background.xml").write_text(colors)
-
-          print("ICONE ALMA BIZARRA CONFIGURADO COM SUCESSO!")
+          print("ICONE ALMA BIZARRA INSTALADO!")
           PY
 
       - name: Gerar APK
