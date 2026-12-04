@@ -1,3 +1,4 @@
+
 name: Gerar APK Alma Bizarra
 
 on:
@@ -8,36 +9,53 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Baixar arquivos
+        uses: actions/checkout@v4
 
-      - name: Extrair jogo
+      - name: Preparar jogo
         run: |
-          unzip Alma_Bizarra_com_atualizador.zip
-          mv Alma_Bizarra_APK projeto
+          mkdir -p projeto/www
+          unzip -o Alma_Bizarra_com_atualizador.zip -d extraido
+          HTML=$(find extraido -type f -name "*.html" | head -n 1)
+          if [ -z "$HTML" ]; then
+            echo "Nenhum arquivo HTML encontrado no ZIP"
+            exit 1
+          fi
+          cp "$HTML" projeto/www/index.html
 
-      - uses: actions/setup-node@v4
+      - name: Configurar Node
+        uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - uses: actions/setup-java@v4
+      - name: Configurar Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Gerar APK
+      - name: Instalar Capacitor
         working-directory: projeto
         run: |
-          npm install
+          npm init -y
+          npm install @capacitor/core
+          npm install -D @capacitor/cli
+          npx cap init "Alma Bizarra" "com.almabizarra.game" --web-dir www
+          npm install @capacitor/android
           npx cap add android
           npx cap sync android
-          cd android
+
+      - name: Gerar APK
+        working-directory: projeto/android
+        run: |
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - uses: actions/upload-artifact@v4
+      - name: Salvar APK
+        uses: actions/upload-artifact@v4
         with:
           name: Alma-Bizarra-APK
           path: projeto/android/app/build/outputs/apk/debug/app-debug.apk
+          
