@@ -26,18 +26,17 @@ jobs:
           node-version: 20
 
       - name: Configurar Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
 
-      - name: Instalar ferramentas de imagem
+      - name: Instalar ferramentas necessárias
         run: |
           sudo apt-get update
           sudo apt-get install -y imagemagick rsync
 
-      - name: Encontrar arquivo HTML do jogo
+      - name: Localizar arquivo HTML do jogo
         shell: bash
         run: |
           if [ -f "index.html" ]; then
@@ -45,11 +44,11 @@ jobs:
           elif [ -f "Alma_Bizzara_3D_subordinados_dano_maior_vida_menor.html" ]; then
             GAME_FILE="Alma_Bizzara_3D_subordinados_dano_maior_vida_menor.html"
           else
-            GAME_FILE=$(find . -maxdepth 1 -type f -iname "*.html" | head -n 1)
+            GAME_FILE=$(find . -maxdepth 1 -type f -iname "*.html" | sort | head -n 1)
           fi
 
           if [ -z "$GAME_FILE" ]; then
-            echo "ERRO: Arquivo HTML do jogo não encontrado!"
+            echo "ERRO: HTML do jogo não encontrado!"
             ls -la
             exit 1
           fi
@@ -57,17 +56,17 @@ jobs:
           echo "GAME_FILE=$GAME_FILE" >> "$GITHUB_ENV"
           echo "Jogo encontrado: $GAME_FILE"
 
-      - name: Encontrar imagem do aplicativo
+      - name: Localizar imagem PNG
         shell: bash
         run: |
           if [ -f "star_platinum.png" ]; then
             ICON_FILE="star_platinum.png"
           else
-            ICON_FILE=$(find . -maxdepth 1 -type f -iname "*.png" | head -n 1)
+            ICON_FILE=$(find . -maxdepth 1 -type f -iname "*.png" | sort | head -n 1)
           fi
 
           if [ -z "$ICON_FILE" ]; then
-            echo "ERRO: Imagem PNG do aplicativo não encontrada!"
+            echo "ERRO: imagem PNG não encontrada!"
             ls -la
             exit 1
           fi
@@ -111,7 +110,7 @@ jobs:
 
           cp "$GAME_FILE" www/index.html
 
-          echo "Arquivos incluídos no jogo:"
+          echo "Arquivos do jogo:"
           ls -lah www/
 
       - name: Configurar Capacitor
@@ -155,7 +154,7 @@ jobs:
           convert /tmp/star-icon.png -resize 192x192 \
             android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 
-      - name: Sincronizar arquivos Android
+      - name: Sincronizar Android
         run: |
           npx cap sync android
 
@@ -165,7 +164,7 @@ jobs:
           test -f android/app/src/main/AndroidManifest.xml
           test -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
 
-          echo "Configuração Android verificada!"
+          echo "Android configurado!"
 
       - name: Preparar Gradle
         run: |
@@ -178,19 +177,19 @@ jobs:
           cd android
           ./gradlew --no-daemon --stacktrace assembleDebug
 
-      - name: Verificar APK gerado
+      - name: Verificar APK
         run: |
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
 
           if [ ! -f "$APK" ]; then
-            echo "ERRO: APK não foi encontrado!"
+            echo "ERRO: APK não encontrado!"
             find android/app/build/outputs -type f
             exit 1
           fi
 
           ls -lh "$APK"
 
-      - name: Disponibilizar APK para baixar
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
           name: Alma-Bizarra-3D-APK
