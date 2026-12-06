@@ -1,187 +1,117 @@
 
-name: Gerar APK Alma Bizarra
+name: Gerar APK - Alma Bizarra 3D
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar arquivos
+      - name: Baixar arquivos do GitHub
         uses: actions/checkout@v4
 
-      - name: Configurar Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - name: Configurar Node
+      - name: Configurar Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Configurar Android
+      - name: Configurar Java e Android
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Verificar arquivos do jogo
         run: |
-          set -e
-          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
-
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -n 1)
-          fi
-
-          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
-            echo "ERRO: sdkmanager nao encontrado!"
+          if [ ! -f index.html ]; then
+            echo "ERRO: index.html não encontrado na raiz!"
             exit 1
           fi
+          echo "Arquivo principal encontrado!"
+          ls -la
 
-          yes | "$SDKMANAGER" --licenses || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-
-      - name: Instalar ferramentas
+      - name: Preparar projeto Capacitor
         run: |
-          sudo apt-get update
-          sudo apt-get install -y unzip python3-pip
-          python3 -m pip install --break-system-packages pillow
+          cat > package.json <<'EOF'
+          {
+            "name": "alma-bizarra-3d",
+            "version": "1.0.0",
+            "private": true,
+            "description": "Alma Bizarra 3D",
+            "dependencies": {
+              "@capacitor/core": "^7.0.0",
+              "@capacitor/android": "^7.0.0"
+            },
+            "devDependencies": {
+              "@capacitor/cli": "^7.0.0"
+            }
+          }
+          EOF
 
-      - name: Extrair e preparar jogo
+          npm install --no-audit --no-fund
+
+      - name: Preparar arquivos HTML
         run: |
-          set -e
+          mkdir -p www
 
-          ZIP="Alma_Bizarra_com_atualizador-1.zip"
+          rsync -av \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='node_modules/' \
+            --exclude='android/' \
+            --exclude='www/' \
+            --exclude='package.json' \
+            --exclude='package-lock.json' \
+            --exclude='capacitor.config.json' \
+            ./ www/
 
-          if [ ! -f "$ZIP" ]; then
-            echo "ERRO: Arquivo $ZIP nao encontrado!"
-            ls -la
-            exit 1
-          fi
+          echo "Arquivos preparados:"
+          ls -la www/
 
-          mkdir -p extra projeto/www
+      - name: Configurar Capacitor
+        run: |
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.almabizarra.game",
+            "appName": "Alma Bizarra 3D",
+            "webDir": "www"
+          }
+          EOF
 
-          unzip -o "$ZIP" -d extra
-
-          INDEX_FILE=$(find extra -type f -name "index.html" -print -quit)
-
-          if [ -z "$INDEX_FILE" ]; then
-            echo "ERRO: index.html nao encontrado dentro do ZIP!"
-            find extra -maxdepth 3 -type f | head -n 50
-            exit 1
-          fi
-
-          cp -a "$(dirname "$INDEX_FILE")/." projeto/www/
-
-          if [ ! -f projeto/www/index.html ]; then
-            echo "ERRO: Nao foi possivel preparar os arquivos do jogo!"
-            exit 1
-          fi
-
-          cd projeto
-
-          npm init -y
-          npm install @capacitor/core@6.1.2 @capacitor/cli@6.1.2 @capacitor/android@6.1.2
-
-          npx cap init "Alma Bizarra" "com.almabizarra.game" --web-dir www
           npx cap add android
+
+      - name: Sincronizar Android
+        run: |
           npx cap sync android
 
-      - name: Colocar imagem como icone
+      - name: Extrair e preparar Gradle
         run: |
-          set -e
-
-          python3 - <<'PY'
-          from PIL import Image, ImageOps
-          from pathlib import Path
-
-          nome = "a_dramatic_stylized_anime_roblox_game_cover_artwo.png"
-
-          imagens = [
-              p for p in Path(".").rglob(nome)
-              if ".git" not in p.parts and "projeto" not in p.parts
-          ]
-
-          if not imagens:
-              raise SystemExit("ERRO: A imagem do icone nao foi encontrada!")
-
-          imagem = Image.open(imagens[0]).convert("RGBA")
-          res = Path("projeto/android/app/src/main/res")
-
-          tamanhos = {
-              "mdpi": (48, 108),
-              "hdpi": (72, 162),
-              "xhdpi": (96, 216),
-              "xxhdpi": (144, 324),
-              "xxxhdpi": (192, 432)
-          }
-
-          for densidade, (normal, adaptativo) in tamanhos.items():
-              pasta = res / f"mipmap-{densidade}"
-              pasta.mkdir(parents=True, exist_ok=True)
-
-              icone = ImageOps.fit(
-                  imagem,
-                  (normal, normal),
-                  method=Image.Resampling.LANCZOS
-              )
-
-              icone.save(pasta / "ic_launcher.png")
-              icone.save(pasta / "ic_launcher_round.png")
-
-              foreground = Image.new(
-                  "RGBA", (adaptativo, adaptativo), (0, 0, 0, 0)
-              )
-
-              conteudo = ImageOps.contain(
-                  imagem,
-                  (int(adaptativo * 0.66), int(adaptativo * 0.66)),
-                  method=Image.Resampling.LANCZOS
-              )
-
-              x = (adaptativo - conteudo.width) // 2
-              y = (adaptativo - conteudo.height) // 2
-              foreground.alpha_composite(conteudo, (x, y))
-              foreground.save(pasta / "ic_launcher_foreground.png")
-
-          adapt = res / "mipmap-anydpi-v26"
-          adapt.mkdir(parents=True, exist_ok=True)
-
-          xml = '''<?xml version="1.0" encoding="utf-8"?>
-          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-              <background android:drawable="@color/ic_launcher_background"/>
-              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
-          </adaptive-icon>
-          '''
-
-          (adapt / "ic_launcher.xml").write_text(xml)
-          (adapt / "ic_launcher_round.xml").write_text(xml)
-
-          values = res / "values"
-          values.mkdir(parents=True, exist_ok=True)
-
-          (values / "ic_launcher_background.xml").write_text(
-              '''<?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <color name="ic_launcher_background">#17121F</color>
-          </resources>
-          '''
-          )
-
-          print("ICONE ALMA BIZARRA INSTALADO!")
-          PY
-
-      - name: Gerar APK
-        working-directory: projeto/android
-        run: |
+          cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew --version
 
-      - name: Enviar APK
+      - name: Compilar APK
+        run: |
+          cd android
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Verificar APK
+        run: |
+          test -f android/app/build/outputs/apk/debug/app-debug.apk
+          echo "APK gerado com sucesso!"
+
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
-          name: Alma-Bizarra-APK
-          path: projeto/android/app/build/outputs/apk/debug/app-debug.apk
+          name: Alma-Bizarra-3D-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           
