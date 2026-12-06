@@ -1,4 +1,3 @@
-
 name: Build Alma Bizarra 3D APK
 
 on:
@@ -30,8 +29,14 @@ jobs:
         run: |
           set -euo pipefail
 
-          HTML=$(find . -maxdepth 2 -type f -iname "*.html" \
+          HTML=$(find . -maxdepth 2 -type f \
+            -iname "Alma_Bizarra_3D_carregamento_direto_rotacao_audio.html" \
             ! -path "./.git/*" | head -n 1 || true)
+
+          if [ -z "$HTML" ]; then
+            HTML=$(find . -maxdepth 2 -type f -iname "*.html" \
+              ! -path "./.git/*" | head -n 1 || true)
+          fi
 
           if [ -z "$HTML" ]; then
             echo "ERRO: Arquivo HTML não encontrado."
@@ -140,7 +145,7 @@ jobs:
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
-                      android:screenOrientation="landscape"
+                      android:screenOrientation="fullSensor"
                       android:configChanges="orientation|screenSize|keyboardHidden">
 
                       <intent-filter>
@@ -287,4 +292,3 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
-          
