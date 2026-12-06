@@ -1,5 +1,5 @@
 
-name: Alma Bizarra 3D - Gerar APK
+name: Build Alma Bizarra 3D APK
 
 on:
   workflow_dispatch:
@@ -7,193 +7,58 @@ on:
     branches:
       - main
 
-permissions:
-  contents: read
-
 jobs:
   build:
-    name: Compilar aplicativo Android
-    runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar arquivos do GitHub
+      - name: Baixar projeto
         uses: actions/checkout@v4
-
-      - name: Configurar Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
 
       - name: Configurar Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 21
+          java-version: '17'
 
-      - name: Instalar ferramentas necessárias
+      - name: Preparar imagem do APK
         run: |
+          test -f Star_platinum.png || {
+            echo "ERRO: Star_platinum.png não encontrado"
+            exit 1
+          }
+
           sudo apt-get update
-          sudo apt-get install -y imagemagick rsync
+          sudo apt-get install -y imagemagick
 
-      - name: Localizar arquivo HTML do jogo
-        shell: bash
+          mkdir -p app/src/main/res/mipmap-mdpi
+          mkdir -p app/src/main/res/mipmap-hdpi
+          mkdir -p app/src/main/res/mipmap-xhdpi
+          mkdir -p app/src/main/res/mipmap-xxhdpi
+          mkdir -p app/src/main/res/mipmap-xxxhdpi
+
+          convert Star_platinum.png -resize 48x48 app/src/main/res/mipmap-mdpi/ic_launcher.png
+          convert Star_platinum.png -resize 72x72 app/src/main/res/mipmap-hdpi/ic_launcher.png
+          convert Star_platinum.png -resize 96x96 app/src/main/res/mipmap-xhdpi/ic_launcher.png
+          convert Star_platinum.png -resize 144x144 app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+          convert Star_platinum.png -resize 192x192 app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+      - name: Verificar projeto Android
         run: |
-          if [ -f "index.html" ]; then
-            GAME_FILE="index.html"
-          elif [ -f "Alma_Bizzara_3D_subordinados_dano_maior_vida_menor.html" ]; then
-            GAME_FILE="Alma_Bizzara_3D_subordinados_dano_maior_vida_menor.html"
-          else
-            GAME_FILE=$(find . -maxdepth 1 -type f -iname "*.html" | sort | head -n 1)
-          fi
-
-          if [ -z "$GAME_FILE" ]; then
-            echo "ERRO: HTML do jogo não encontrado!"
-            ls -la
+          test -f gradlew || {
+            echo "ERRO: gradlew não encontrado"
             exit 1
-          fi
-
-          echo "GAME_FILE=$GAME_FILE" >> "$GITHUB_ENV"
-          echo "Jogo encontrado: $GAME_FILE"
-
-      - name: Localizar imagem PNG
-        shell: bash
-        run: |
-          if [ -f "star_platinum.png" ]; then
-            ICON_FILE="star_platinum.png"
-          else
-            ICON_FILE=$(find . -maxdepth 1 -type f -iname "*.png" | sort | head -n 1)
-          fi
-
-          if [ -z "$ICON_FILE" ]; then
-            echo "ERRO: imagem PNG não encontrada!"
-            ls -la
-            exit 1
-          fi
-
-          echo "ICON_FILE=$ICON_FILE" >> "$GITHUB_ENV"
-          echo "Imagem encontrada: $ICON_FILE"
-
-      - name: Criar projeto Capacitor
-        run: |
-          mkdir -p www
-
-          cat > package.json <<'EOF'
-          {
-            "name": "alma-bizarra-3d",
-            "version": "1.0.0",
-            "private": true,
-            "dependencies": {
-              "@capacitor/core": "^7.0.0",
-              "@capacitor/android": "^7.0.0"
-            },
-            "devDependencies": {
-              "@capacitor/cli": "^7.0.0"
-            }
           }
-          EOF
-
-          npm install --no-audit --no-fund
-
-      - name: Copiar arquivos do jogo
-        run: |
-          rsync -av ./ www/ \
-            --exclude='.git/' \
-            --exclude='.github/' \
-            --exclude='node_modules/' \
-            --exclude='android/' \
-            --exclude='www/' \
-            --exclude='*.html' \
-            --exclude='package.json' \
-            --exclude='package-lock.json' \
-            --exclude='capacitor.config.json'
-
-          cp "$GAME_FILE" www/index.html
-
-          echo "Arquivos do jogo:"
-          ls -lah www/
-
-      - name: Configurar Capacitor
-        run: |
-          cat > capacitor.config.json <<'EOF'
-          {
-            "appId": "com.almabizarra.game",
-            "appName": "Alma Bizarra 3D",
-            "webDir": "www"
-          }
-          EOF
-
-          npx cap add android
-
-      - name: Preparar ícone Star Platinum
-        run: |
-          mkdir -p android/app/src/main/res/mipmap-mdpi
-          mkdir -p android/app/src/main/res/mipmap-hdpi
-          mkdir -p android/app/src/main/res/mipmap-xhdpi
-          mkdir -p android/app/src/main/res/mipmap-xxhdpi
-          mkdir -p android/app/src/main/res/mipmap-xxxhdpi
-
-          convert "$ICON_FILE" \
-            -resize '192x192^' \
-            -gravity center \
-            -extent 192x192 \
-            /tmp/star-icon.png
-
-          convert /tmp/star-icon.png -resize 48x48 \
-            android/app/src/main/res/mipmap-mdpi/ic_launcher.png
-
-          convert /tmp/star-icon.png -resize 72x72 \
-            android/app/src/main/res/mipmap-hdpi/ic_launcher.png
-
-          convert /tmp/star-icon.png -resize 96x96 \
-            android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
-
-          convert /tmp/star-icon.png -resize 144x144 \
-            android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
-
-          convert /tmp/star-icon.png -resize 192x192 \
-            android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
-
-      - name: Sincronizar Android
-        run: |
-          npx cap sync android
-
-      - name: Verificar configuração Android
-        run: |
-          test -f android/gradlew
-          test -f android/app/src/main/AndroidManifest.xml
-          test -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
-
-          echo "Android configurado!"
-
-      - name: Preparar Gradle
-        run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew --version
 
       - name: Compilar APK
         run: |
-          cd android
-          ./gradlew --no-daemon --stacktrace assembleDebug
+          chmod +x gradlew
+          ./gradlew clean assembleDebug --no-daemon
 
-      - name: Verificar APK
-        run: |
-          APK="android/app/build/outputs/apk/debug/app-debug.apk"
-
-          if [ ! -f "$APK" ]; then
-            echo "ERRO: APK não encontrado!"
-            find android/app/build/outputs -type f
-            exit 1
-          fi
-
-          ls -lh "$APK"
-
-      - name: Disponibilizar APK
+      - name: Salvar APK
         uses: actions/upload-artifact@v4
         with:
           name: Alma-Bizarra-3D-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-          retention-days: 30
           
