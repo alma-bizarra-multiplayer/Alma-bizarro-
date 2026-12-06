@@ -1,5 +1,5 @@
 
-name: Alma Bizarra 3D - Build APK
+name: Build Alma Bizarra 3D APK
 
 on:
   workflow_dispatch:
@@ -10,268 +10,170 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: alma-bizarra-build
-  cancel-in-progress: true
-
 jobs:
   build:
-    name: Compilar Alma Bizarra 3D
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
     steps:
 
-      # ==========================================
-      # 1 - BAIXAR PROJETO
-      # ==========================================
-
+      # 1. Baixar projeto
       - name: Baixar projeto
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
 
-      # ==========================================
-      # 2 - EXTRAIR E ORGANIZAR ARQUIVOS
-      # ==========================================
-
+      # 2. Extrair arquivos
       - name: Extrair arquivos do projeto
         shell: bash
         run: |
           set -Eeuo pipefail
 
-          echo "Verificando estrutura do projeto..."
+          echo "Verificando arquivos..."
 
-          echo "Diretório principal:"
-          pwd
+          sudo apt-get update
+          sudo apt-get install -y unzip
 
-          echo "Arquivos encontrados:"
-          ls -la
-
-          # Extrair arquivos ZIP encontrados na raiz.
-          shopt -s nullglob
-
-          for arquivo in ./*.zip; do
-            echo "Extraindo: $arquivo"
-
-            if ! unzip -o "$arquivo" -d .; then
-              echo "ERRO ao extrair $arquivo"
-              exit 1
-            fi
+          # Extrair ZIPs somente se existirem
+          find . -maxdepth 3 -type f -iname "*.zip" \
+            -not -path "*/.git/*" -print0 |
+          while IFS= read -r -d '' arquivo; do
+            echo "Extraindo $arquivo"
+            unzip -o "$arquivo" -d "$(dirname "$arquivo")"
           done
 
-          echo "Procurando arquivos Android..."
+          echo "Extração concluída."
 
-          if [ ! -f "gradlew" ]; then
-            encontrado=$(find . -type f -name gradlew \
-              -not -path "*/.gradle/*" | head -n 1 || true)
+          echo "Procurando projeto Android..."
 
-            if [ -n "$encontrado" ]; then
-              pasta=$(dirname "$encontrado")
-              echo "Projeto encontrado em: $pasta"
+          GRADLE_FILE=$(find . -type f -name gradlew \
+            -not -path "*/.git/*" | head -n 1 || true)
 
-              if [ "$pasta" != "." ]; then
-                echo "O projeto Android está em uma subpasta."
-                exit 1
-              fi
-            else
-              echo "ERRO: gradlew não encontrado."
-              find . -maxdepth 4 -type f | head -200
-              exit 1
-            fi
-          fi
-
-          if [ ! -f "app/src/main/AndroidManifest.xml" ]; then
-            echo "ERRO: AndroidManifest.xml não encontrado."
-            find . -name AndroidManifest.xml
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "ERRO: não foi encontrado gradlew."
+            find . -maxdepth 5 -type f | head -200
             exit 1
           fi
 
-          if [ ! -f "star_platinum.png" ]; then
-            echo "ERRO: star_platinum.png não encontrado na raiz."
-            find . -iname "star_platinum.png"
-            exit 1
-          fi
+          PROJECT_DIR=$(dirname "$GRADLE_FILE")
 
-          echo "Arquivos principais encontrados!"
+          echo "Projeto encontrado em: $PROJECT_DIR"
 
-      # ==========================================
-      # 3 - CONFIGURAR JAVA 17
-      # ==========================================
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
+      # 3. Configurar Java
       - name: Configurar Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-          architecture: x64
           cache: gradle
 
-      - name: Verificar Java
-        shell: bash
-        run: |
-          set -e
-
-          echo "Verificando Java..."
-
-          java -version
-          javac -version
-
-          echo "JAVA_HOME=$JAVA_HOME"
-
-      # ==========================================
-      # 4 - CONFIGURAR ANDROID SDK
-      # ==========================================
-
+      # 4. Configurar Android
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Preparar SDK Android
+      # 5. Preparar projeto
+      - name: Preparar projeto Android
         shell: bash
         run: |
-          set -e
+          set -Eeuo pipefail
 
-          echo "Verificando SDK..."
+          cd "$PROJECT_DIR"
 
-          sdkmanager --version
+          if [ ! -f "gradle/wrapper/gradle-wrapper.properties" ]; then
+            echo "ERRO: Gradle Wrapper incompleto."
+            exit 1
+          fi
 
-          yes | sdkmanager --licenses || true
+          chmod +x gradlew
 
-          echo "SDK Android preparado!"
+          echo "Projeto Android preparado."
 
-      # ==========================================
-      # 5 - PREPARAR IMAGEM STAR PLATINUM
-      # ==========================================
-
+      # 6. Preparar imagem Star Platinum
       - name: Preparar imagem do APK
         shell: bash
         run: |
           set -Eeuo pipefail
 
-          echo "Preparando Star Platinum..."
+          cd "$PROJECT_DIR"
 
-          if [ ! -f "star_platinum.png" ]; then
-            echo "ERRO: imagem não encontrada."
+          IMAGE=$(find "$GITHUB_WORKSPACE" \
+            -type f -iname "star_platinum.png" \
+            -not -path "*/.git/*" | head -n 1 || true)
+
+          if [ -z "$IMAGE" ]; then
+            echo "ERRO: star_platinum.png não encontrado."
             exit 1
           fi
 
           sudo apt-get update
           sudo apt-get install -y imagemagick
 
-          identify star_platinum.png
+          RES="app/src/main/res"
 
-          mkdir -p app/src/main/res/mipmap-mdpi
-          mkdir -p app/src/main/res/mipmap-hdpi
-          mkdir -p app/src/main/res/mipmap-xhdpi
-          mkdir -p app/src/main/res/mipmap-xxhdpi
-          mkdir -p app/src/main/res/mipmap-xxxhdpi
+          mkdir -p "$RES"/mipmap-mdpi
+          mkdir -p "$RES"/mipmap-hdpi
+          mkdir -p "$RES"/mipmap-xhdpi
+          mkdir -p "$RES"/mipmap-xxhdpi
+          mkdir -p "$RES"/mipmap-xxxhdpi
 
-          convert star_platinum.png \
-            -background none -gravity center \
-            -resize 48x48 -extent 48x48 \
-            app/src/main/res/mipmap-mdpi/ic_launcher.png
+          convert "$IMAGE" -resize 48x48 "$RES/mipmap-mdpi/ic_launcher.png"
+          convert "$IMAGE" -resize 72x72 "$RES/mipmap-hdpi/ic_launcher.png"
+          convert "$IMAGE" -resize 96x96 "$RES/mipmap-xhdpi/ic_launcher.png"
+          convert "$IMAGE" -resize 144x144 "$RES/mipmap-xxhdpi/ic_launcher.png"
+          convert "$IMAGE" -resize 192x192 "$RES/mipmap-xxxhdpi/ic_launcher.png"
 
-          convert star_platinum.png \
-            -background none -gravity center \
-            -resize 72x72 -extent 72x72 \
-            app/src/main/res/mipmap-hdpi/ic_launcher.png
+          echo "Ícone Star Platinum preparado."
 
-          convert star_platinum.png \
-            -background none -gravity center \
-            -resize 96x96 -extent 96x96 \
-            app/src/main/res/mipmap-xhdpi/ic_launcher.png
+      # 7. Aceitar licenças
+      - name: Aceitar licenças Android
+        run: yes | sdkmanager --licenses || true
 
-          convert star_platinum.png \
-            -background none -gravity center \
-            -resize 144x144 -extent 144x144 \
-            app/src/main/res/mipmap-xxhdpi/ic_launcher.png
-
-          convert star_platinum.png \
-            -background none -gravity center \
-            -resize 192x192 -extent 192x192 \
-            app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
-
-          echo "Ícones criados!"
-
-      # ==========================================
-      # 6 - VERIFICAR CONFIGURAÇÃO GRADLE
-      # ==========================================
-
-      - name: Preparar Gradle
-        shell: bash
+      # 8. Verificar Java e Gradle
+      - name: Verificar Java e Gradle
         run: |
-          set -Eeuo pipefail
-
-          if [ ! -f gradlew ]; then
-            echo "ERRO: gradlew não encontrado."
-            exit 1
-          fi
-
-          chmod +x gradlew
-
-          if [ ! -f gradle/wrapper/gradle-wrapper.properties ]; then
-            echo "ERRO: gradle-wrapper.properties não encontrado."
-            exit 1
-          fi
-
-          echo "Configuração Gradle encontrada!"
-
-          cat gradle/wrapper/gradle-wrapper.properties
-
-      - name: Verificar ambiente Gradle
-        run: |
+          java -version
+          cd "$PROJECT_DIR"
           ./gradlew --version --no-daemon
 
-      # ==========================================
-      # 7 - COMPILAR PROJETO ANDROID
-      # ==========================================
-
+      # 9. Compilar APK
       - name: Compilar APK
         shell: bash
         run: |
           set -Eeuo pipefail
 
-          echo "Iniciando compilação..."
+          cd "$PROJECT_DIR"
 
           ./gradlew clean assembleDebug \
             --no-daemon \
-            --stacktrace \
-            --warning-mode all
+            --stacktrace
 
-          echo "Compilação finalizada!"
-
-      # ==========================================
-      # 8 - VERIFICAR APK
-      # ==========================================
-
-      - name: Verificar APK gerado
+      # 10. Localizar APK
+      - name: Verificar APK
         shell: bash
         run: |
           set -Eeuo pipefail
 
-          APK="app/build/outputs/apk/debug/app-debug.apk"
+          APK=$(find "$PROJECT_DIR" \
+            -type f -path "*/build/outputs/apk/debug/*.apk" \
+            | head -n 1 || true)
 
-          if [ ! -f "$APK" ]; then
-            echo "ERRO: APK não encontrado!"
-
-            echo "Arquivos de saída:"
-            find app/build/outputs -type f || true
-
+          if [ -z "$APK" ]; then
+            echo "ERRO: APK não foi gerado."
+            find "$PROJECT_DIR" -path "*/build/outputs/*" -type f
             exit 1
           fi
 
-          echo "APK encontrado!"
-          ls -lh "$APK"
+          mkdir -p "$GITHUB_WORKSPACE/apk-final"
+          cp "$APK" "$GITHUB_WORKSPACE/apk-final/Alma-Bizarra-3D.apk"
 
-      # ==========================================
-      # 9 - PUBLICAR APK
-      # ==========================================
+          ls -lh "$GITHUB_WORKSPACE/apk-final/"
 
-      - name: Salvar APK
+      # 11. Publicar APK
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
           name: Alma-Bizarra-3D-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: apk-final/Alma-Bizarra-3D.apk
           if-no-files-found: error
           retention-days: 14
           
