@@ -1,5 +1,5 @@
 
-name: Gerar APK - Alma Bizarra 3D
+name: Alma Bizarra 3D - Gerar APK
 
 on:
   workflow_dispatch:
@@ -12,7 +12,9 @@ permissions:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: Compilar aplicativo Android
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
 
     steps:
       - name: Baixar arquivos do GitHub
@@ -23,29 +25,65 @@ jobs:
         with:
           node-version: 20
 
-      - name: Configurar Java e Android
+      - name: Configurar Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
 
-      - name: Verificar arquivos do jogo
+      - name: Instalar ferramentas de imagem
         run: |
-          if [ ! -f index.html ]; then
-            echo "ERRO: index.html não encontrado na raiz!"
+          sudo apt-get update
+          sudo apt-get install -y imagemagick rsync
+
+      - name: Encontrar arquivo HTML do jogo
+        shell: bash
+        run: |
+          if [ -f "index.html" ]; then
+            GAME_FILE="index.html"
+          elif [ -f "Alma_Bizzara_3D_subordinados_dano_maior_vida_menor.html" ]; then
+            GAME_FILE="Alma_Bizzara_3D_subordinados_dano_maior_vida_menor.html"
+          else
+            GAME_FILE=$(find . -maxdepth 1 -type f -iname "*.html" | head -n 1)
+          fi
+
+          if [ -z "$GAME_FILE" ]; then
+            echo "ERRO: Arquivo HTML do jogo não encontrado!"
+            ls -la
             exit 1
           fi
-          echo "Arquivo principal encontrado!"
-          ls -la
 
-      - name: Preparar projeto Capacitor
+          echo "GAME_FILE=$GAME_FILE" >> "$GITHUB_ENV"
+          echo "Jogo encontrado: $GAME_FILE"
+
+      - name: Encontrar imagem do aplicativo
+        shell: bash
         run: |
+          if [ -f "star_platinum.png" ]; then
+            ICON_FILE="star_platinum.png"
+          else
+            ICON_FILE=$(find . -maxdepth 1 -type f -iname "*.png" | head -n 1)
+          fi
+
+          if [ -z "$ICON_FILE" ]; then
+            echo "ERRO: Imagem PNG do aplicativo não encontrada!"
+            ls -la
+            exit 1
+          fi
+
+          echo "ICON_FILE=$ICON_FILE" >> "$GITHUB_ENV"
+          echo "Imagem encontrada: $ICON_FILE"
+
+      - name: Criar projeto Capacitor
+        run: |
+          mkdir -p www
+
           cat > package.json <<'EOF'
           {
             "name": "alma-bizarra-3d",
             "version": "1.0.0",
             "private": true,
-            "description": "Alma Bizarra 3D",
             "dependencies": {
               "@capacitor/core": "^7.0.0",
               "@capacitor/android": "^7.0.0"
@@ -58,23 +96,23 @@ jobs:
 
           npm install --no-audit --no-fund
 
-      - name: Preparar arquivos HTML
+      - name: Copiar arquivos do jogo
         run: |
-          mkdir -p www
-
-          rsync -av \
+          rsync -av ./ www/ \
             --exclude='.git/' \
             --exclude='.github/' \
             --exclude='node_modules/' \
             --exclude='android/' \
             --exclude='www/' \
+            --exclude='*.html' \
             --exclude='package.json' \
             --exclude='package-lock.json' \
-            --exclude='capacitor.config.json' \
-            ./ www/
+            --exclude='capacitor.config.json'
 
-          echo "Arquivos preparados:"
-          ls -la www/
+          cp "$GAME_FILE" www/index.html
+
+          echo "Arquivos incluídos no jogo:"
+          ls -lah www/
 
       - name: Configurar Capacitor
         run: |
@@ -88,11 +126,48 @@ jobs:
 
           npx cap add android
 
-      - name: Sincronizar Android
+      - name: Preparar ícone Star Platinum
+        run: |
+          mkdir -p android/app/src/main/res/mipmap-mdpi
+          mkdir -p android/app/src/main/res/mipmap-hdpi
+          mkdir -p android/app/src/main/res/mipmap-xhdpi
+          mkdir -p android/app/src/main/res/mipmap-xxhdpi
+          mkdir -p android/app/src/main/res/mipmap-xxxhdpi
+
+          convert "$ICON_FILE" \
+            -resize '192x192^' \
+            -gravity center \
+            -extent 192x192 \
+            /tmp/star-icon.png
+
+          convert /tmp/star-icon.png -resize 48x48 \
+            android/app/src/main/res/mipmap-mdpi/ic_launcher.png
+
+          convert /tmp/star-icon.png -resize 72x72 \
+            android/app/src/main/res/mipmap-hdpi/ic_launcher.png
+
+          convert /tmp/star-icon.png -resize 96x96 \
+            android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
+
+          convert /tmp/star-icon.png -resize 144x144 \
+            android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+
+          convert /tmp/star-icon.png -resize 192x192 \
+            android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+      - name: Sincronizar arquivos Android
         run: |
           npx cap sync android
 
-      - name: Extrair e preparar Gradle
+      - name: Verificar configuração Android
+        run: |
+          test -f android/gradlew
+          test -f android/app/src/main/AndroidManifest.xml
+          test -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+          echo "Configuração Android verificada!"
+
+      - name: Preparar Gradle
         run: |
           cd android
           chmod +x gradlew
@@ -101,17 +176,25 @@ jobs:
       - name: Compilar APK
         run: |
           cd android
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon --stacktrace assembleDebug
 
-      - name: Verificar APK
+      - name: Verificar APK gerado
         run: |
-          test -f android/app/build/outputs/apk/debug/app-debug.apk
-          echo "APK gerado com sucesso!"
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
 
-      - name: Disponibilizar APK
+          if [ ! -f "$APK" ]; then
+            echo "ERRO: APK não foi encontrado!"
+            find android/app/build/outputs -type f
+            exit 1
+          fi
+
+          ls -lh "$APK"
+
+      - name: Disponibilizar APK para baixar
         uses: actions/upload-artifact@v4
         with:
           name: Alma-Bizarra-3D-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 30
           
