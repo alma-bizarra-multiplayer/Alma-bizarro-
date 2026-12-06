@@ -1,3 +1,4 @@
+
 name: Build Alma Bizarra 3D APK
 
 on:
@@ -30,7 +31,7 @@ jobs:
           set -euo pipefail
 
           HTML=$(find . -maxdepth 2 -type f \
-            -iname "Alma_Bizarra_3D_carregamento_direto_rotacao_audio.html" \
+            -iname "Alma_Bizarra_3D_musica_para_ao_comecar.html" \
             ! -path "./.git/*" | head -n 1 || true)
 
           if [ -z "$HTML" ]; then
@@ -292,3 +293,4 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
+          
