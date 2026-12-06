@@ -12,168 +12,255 @@ permissions:
 
 jobs:
   build:
+    name: Construir APK Android
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
 
     steps:
-
-      # 1. Baixar projeto
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      # 2. Extrair arquivos
-      - name: Extrair arquivos do projeto
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-
-          echo "Verificando arquivos..."
-
-          sudo apt-get update
-          sudo apt-get install -y unzip
-
-          # Extrair ZIPs somente se existirem
-          find . -maxdepth 3 -type f -iname "*.zip" \
-            -not -path "*/.git/*" -print0 |
-          while IFS= read -r -d '' arquivo; do
-            echo "Extraindo $arquivo"
-            unzip -o "$arquivo" -d "$(dirname "$arquivo")"
-          done
-
-          echo "Extração concluída."
-
-          echo "Procurando projeto Android..."
-
-          GRADLE_FILE=$(find . -type f -name gradlew \
-            -not -path "*/.git/*" | head -n 1 || true)
-
-          if [ -z "$GRADLE_FILE" ]; then
-            echo "ERRO: não foi encontrado gradlew."
-            find . -maxdepth 5 -type f | head -200
-            exit 1
-          fi
-
-          PROJECT_DIR=$(dirname "$GRADLE_FILE")
-
-          echo "Projeto encontrado em: $PROJECT_DIR"
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-      # 3. Configurar Java
-      - name: Configurar Java
+      - name: Preparar Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-          cache: gradle
 
-      # 4. Configurar Android
+      - name: Instalar ferramentas
+        run: |
+          set -e
+          sudo apt-get update
+          sudo apt-get install -y unzip wget
+
+      - name: Verificar arquivos do jogo
+        run: |
+          set -e
+          HTML=$(find . -maxdepth 2 -type f -iname "*.html" \
+            ! -path "./.git/*" | head -n 1)
+
+          if [ -z "$HTML" ]; then
+            echo "ERRO: Nenhum arquivo HTML encontrado."
+            exit 1
+          fi
+
+          if [ ! -f "star_platinum.png" ]; then
+            echo "ERRO: star_platinum.png não encontrado na raiz."
+            exit 1
+          fi
+
+          mkdir -p app/src/main/assets app/src/main/res/drawable
+          cp "$HTML" app/src/main/assets/index.html
+          cp star_platinum.png app/src/main/res/drawable/icon.png
+
+          echo "HTML encontrado: $HTML"
+          echo "Arquivos preparados!"
+
+      - name: Criar projeto Android
+        run: |
+          set -e
+
+          mkdir -p app/src/main/java/com/alma/bizarra
+          mkdir -p app/src/main/res/values
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "AlmaBizarra3D"
+          include(":app")
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.7.3' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.alma.bizarra'
+              compileSdk 35
+
+              defaultConfig {
+                  applicationId 'com.alma.bizarra'
+                  minSdk 23
+                  targetSdk 35
+                  versionCode 1
+                  versionName '1.0'
+              }
+          }
+          EOF
+
+          cat > app/src/main/res/values/styles.xml <<'EOF'
+          <resources>
+              <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+                  <item name="android:fontFamily">sans</item>
+                  <item name="android:colorAccent">#8A2BE2</item>
+                  <item name="android:windowActionModeOverlay">true</item>
+                  <item name="android:windowNoTitle">true</item>
+                  <item name="android:windowFullscreen">true</item>
+                  <item name="android:windowLightStatusBar">false</item>
+                  <item name="android:navigationBarColor">#000000</item>
+                  <item name="android:statusBarColor">#000000</item>
+              </style>
+          </resources>
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+
+              <application
+                  android:theme="@style/AppTheme"
+                  android:label="Alma Bizarra 3D"
+                  android:usesCleartextTraffic="true"
+                  android:hardwareAccelerated="true"
+                  android:allowBackup="false">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:screenOrientation="landscape"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden">
+
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/alma/bizarra/MainActivity.java <<'EOF'
+          package com.alma.bizarra;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          import android.webkit.WebSettings;
+          import android.webkit.WebViewClient;
+          import android.view.View;
+          import android.view.Window;
+          import android.view.WindowManager;
+
+          public class MainActivity extends Activity {
+              private WebView webView;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+
+                  requestWindowFeature(Window.FEATURE_NO_TITLE);
+                  getWindow().setFlags(
+                      WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                      WindowManager.LayoutParams.FLAG_FULLSCREEN
+                  );
+
+                  getWindow().getDecorView().setSystemUiVisibility(
+                      View.SYSTEM_UI_FLAG_FULLSCREEN |
+                      View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                      View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+                      View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+                      View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
+                      View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                  );
+
+                  webView = new WebView(this);
+                  webView.setBackgroundColor(0xFF000000);
+
+                  WebSettings settings = webView.getSettings();
+                  settings.setJavaScriptEnabled(true);
+                  settings.setDomStorageEnabled(true);
+                  settings.setDatabaseEnabled(true);
+                  settings.setMediaPlaybackRequiresUserGesture(false);
+                  settings.setAllowFileAccess(true);
+                  settings.setLoadsImagesAutomatically(true);
+                  settings.setSupportZoom(false);
+                  settings.setBuiltInZoomControls(false);
+                  settings.setDisplayZoomControls(false);
+
+                  webView.setWebViewClient(new WebViewClient());
+                  setContentView(webView);
+
+                  webView.loadUrl("file:///android_asset/index.html");
+              }
+
+              @Override
+              public void onBackPressed() {
+                  if (webView != null && webView.canGoBack()) {
+                      webView.goBack();
+                  } else {
+                      super.onBackPressed();
+                  }
+              }
+
+              @Override
+              protected void onDestroy() {
+                  if (webView != null) {
+                      webView.destroy();
+                  }
+                  super.onDestroy();
+              }
+          }
+          EOF
+
       - name: Configurar Android SDK
         uses: android-actions/setup-android@v3
 
-      # 5. Preparar projeto
-      - name: Preparar projeto Android
-        shell: bash
+      - name: Instalar SDK 35
         run: |
-          set -Eeuo pipefail
+          set -e
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses || true
 
-          cd "$PROJECT_DIR"
-
-          if [ ! -f "gradle/wrapper/gradle-wrapper.properties" ]; then
-            echo "ERRO: Gradle Wrapper incompleto."
-            exit 1
-          fi
-
-          chmod +x gradlew
-
-          echo "Projeto Android preparado."
-
-      # 6. Preparar imagem Star Platinum
-      - name: Preparar imagem do APK
-        shell: bash
+      - name: Baixar Gradle
         run: |
-          set -Eeuo pipefail
+          set -e
+          wget -q https://services.gradle.org/distributions/gradle-8.9-bin.zip -O gradle.zip
+          unzip -q gradle.zip
+          echo "$PWD/gradle-8.9/bin" >> "$GITHUB_PATH"
 
-          cd "$PROJECT_DIR"
-
-          IMAGE=$(find "$GITHUB_WORKSPACE" \
-            -type f -iname "star_platinum.png" \
-            -not -path "*/.git/*" | head -n 1 || true)
-
-          if [ -z "$IMAGE" ]; then
-            echo "ERRO: star_platinum.png não encontrado."
-            exit 1
-          fi
-
-          sudo apt-get update
-          sudo apt-get install -y imagemagick
-
-          RES="app/src/main/res"
-
-          mkdir -p "$RES"/mipmap-mdpi
-          mkdir -p "$RES"/mipmap-hdpi
-          mkdir -p "$RES"/mipmap-xhdpi
-          mkdir -p "$RES"/mipmap-xxhdpi
-          mkdir -p "$RES"/mipmap-xxxhdpi
-
-          convert "$IMAGE" -resize 48x48 "$RES/mipmap-mdpi/ic_launcher.png"
-          convert "$IMAGE" -resize 72x72 "$RES/mipmap-hdpi/ic_launcher.png"
-          convert "$IMAGE" -resize 96x96 "$RES/mipmap-xhdpi/ic_launcher.png"
-          convert "$IMAGE" -resize 144x144 "$RES/mipmap-xxhdpi/ic_launcher.png"
-          convert "$IMAGE" -resize 192x192 "$RES/mipmap-xxxhdpi/ic_launcher.png"
-
-          echo "Ícone Star Platinum preparado."
-
-      # 7. Aceitar licenças
-      - name: Aceitar licenças Android
-        run: yes | sdkmanager --licenses || true
-
-      # 8. Verificar Java e Gradle
-      - name: Verificar Java e Gradle
-        run: |
-          java -version
-          cd "$PROJECT_DIR"
-          ./gradlew --version --no-daemon
-
-      # 9. Compilar APK
       - name: Compilar APK
-        shell: bash
         run: |
-          set -Eeuo pipefail
+          set -e
+          gradle --no-daemon --stacktrace assembleDebug
 
-          cd "$PROJECT_DIR"
-
-          ./gradlew clean assembleDebug \
-            --no-daemon \
-            --stacktrace
-
-      # 10. Localizar APK
       - name: Verificar APK
-        shell: bash
         run: |
-          set -Eeuo pipefail
-
-          APK=$(find "$PROJECT_DIR" \
-            -type f -path "*/build/outputs/apk/debug/*.apk" \
-            | head -n 1 || true)
-
-          if [ -z "$APK" ]; then
-            echo "ERRO: APK não foi gerado."
-            find "$PROJECT_DIR" -path "*/build/outputs/*" -type f
+          set -e
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -s "$APK" ]; then
+            echo "ERRO: APK não foi criado."
             exit 1
           fi
+          echo "APK criado com sucesso!"
+          ls -lh "$APK"
 
-          mkdir -p "$GITHUB_WORKSPACE/apk-final"
-          cp "$APK" "$GITHUB_WORKSPACE/apk-final/Alma-Bizarra-3D.apk"
-
-          ls -lh "$GITHUB_WORKSPACE/apk-final/"
-
-      # 11. Publicar APK
       - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
           name: Alma-Bizarra-3D-APK
-          path: apk-final/Alma-Bizarra-3D.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
           
