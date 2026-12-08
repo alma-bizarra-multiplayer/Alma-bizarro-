@@ -22,25 +22,43 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # IMPORTANTE: não instalar o pacote antigo "tools"
       - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
 
-      - name: Aceitar licenças e instalar componentes Android
+      - name: Instalar componentes Android necessários
         shell: bash
         run: |
-          set +o pipefail
-          yes | sdkmanager --licenses
-          set -o pipefail
+          set -e
 
           sdkmanager --install \
-            "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Configurar Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
+          sdkmanager --list_installed
+
+      - name: Instalar Gradle 8.9
+        shell: bash
+        run: |
+          set -e
+
+          curl -fL \
+            https://services.gradle.org/distributions/gradle-8.9-bin.zip \
+            -o "$RUNNER_TEMP/gradle.zip"
+
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+
+          echo "$RUNNER_TEMP/gradle-8.9/bin" >> "$GITHUB_PATH"
+
+      - name: Verificar ferramentas
+        run: |
+          java -version
+          gradle --version
+          sdkmanager --version
 
       - name: Localizar HTML e ícone
         shell: bash
@@ -48,7 +66,7 @@ jobs:
           set -e
 
           if [ ! -f "star_platinum.png" ]; then
-            echo "ERRO: star_platinum.png não foi encontrado na raiz do repositório."
+            echo "ERRO: star_platinum.png não encontrado na raiz!"
             exit 1
           fi
 
@@ -62,7 +80,7 @@ jobs:
           fi
 
           if [ -z "$HTML_FILE" ]; then
-            echo "ERRO: nenhum arquivo HTML foi encontrado."
+            echo "ERRO: nenhum arquivo HTML encontrado!"
             exit 1
           fi
 
@@ -72,6 +90,8 @@ jobs:
       - name: Criar estrutura Android
         shell: bash
         run: |
+          set -e
+
           mkdir -p app/src/main/assets
           mkdir -p app/src/main/java/com/almabizarra/game
           mkdir -p app/src/main/res/drawable-nodpi
@@ -223,9 +243,14 @@ jobs:
       - name: Preparar APK
         shell: bash
         run: |
+          set -e
+
           mkdir -p dist
+
           cp app/build/outputs/apk/debug/app-debug.apk \
             dist/Alma-Bizarra-3D.apk
+
+          ls -lh dist/Alma-Bizarra-3D.apk
 
       - name: Enviar APK
         uses: actions/upload-artifact@v4
