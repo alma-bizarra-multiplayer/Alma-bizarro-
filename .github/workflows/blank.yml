@@ -16,18 +16,18 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # Baixar os arquivos do repositório
+      # Baixar arquivos do GitHub
       - name: Baixar projeto
         uses: actions/checkout@v4
 
-      # Configurar Java
+      # Instalar Java
       - name: Instalar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # Configurar Android SDK e aceitar licenças automaticamente
+      # Configurar Android SDK
       - name: Instalar componentes Android
         uses: android-actions/setup-android@v4
         with:
@@ -35,14 +35,14 @@ jobs:
           log-accepted-android-sdk-licenses: 'false'
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
 
-      # Instalar Gradle
+      # Configurar Gradle
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '8.9'
 
-      # Verificar e copiar o jogo
-      - name: Preparar jogo
+      # Copiar jogo e imagens
+      - name: Preparar jogo e imagens
         shell: bash
         run: |
           set -e
@@ -50,9 +50,9 @@ jobs:
           HTML="Alma_Bizarra_3D_OTIMIZADO_ADM (3).html"
 
           if [ ! -f "$HTML" ]; then
-            echo "ERRO: Arquivo do jogo não encontrado!"
+            echo "ERRO: Arquivo HTML não encontrado!"
             echo "Arquivos HTML disponíveis:"
-            find . -maxdepth 2 -iname "*.html"
+            find . -maxdepth 3 -iname "*.html"
             exit 1
           fi
 
@@ -60,9 +60,37 @@ jobs:
 
           cp "$HTML" app/src/main/assets/index.html
 
-          echo "Jogo copiado com sucesso!"
+          # Copiar imagens mantendo os caminhos e pastas
+          while IFS= read -r -d '' arquivo; do
+            relativo="${arquivo#./}"
+            destino="app/src/main/assets/$relativo"
 
-      # Criar configurações do projeto
+            mkdir -p "$(dirname "$destino")"
+            cp "$arquivo" "$destino"
+
+            echo "Imagem copiada: $relativo"
+          done < <(
+            find . -type f \( \
+              -iname "*.png" -o \
+              -iname "*.jpg" -o \
+              -iname "*.jpeg" -o \
+              -iname "*.webp" -o \
+              -iname "*.gif" -o \
+              -iname "*.svg" -o \
+              -iname "*.ico" \
+            \) \
+            -not -path "./.git/*" \
+            -not -path "./app/*" \
+            -not -path "./.github/*" \
+            -print0
+          )
+
+          echo "Verificando imagens copiadas:"
+          find app/src/main/assets -type f
+
+          echo "Jogo preparado!"
+
+      # Criar projeto Android
       - name: Criar projeto Android
         shell: bash
         run: |
@@ -168,10 +196,7 @@ jobs:
                   super.onCreate(savedInstanceState);
 
                   getWindow().getDecorView().setSystemUiVisibility(
-                      5894
-                      | 1024
-                      | 512
-                      | 4096
+                      5894 | 1024 | 512 | 4096
                   );
 
                   webView = new WebView(this);
@@ -189,7 +214,6 @@ jobs:
 
                   webView.setWebViewClient(new WebViewClient());
                   webView.setWebChromeClient(new WebChromeClient());
-
                   webView.setKeepScreenOn(true);
 
                   setContentView(webView);
@@ -223,7 +247,7 @@ jobs:
       - name: Compilar APK
         run: gradle --no-daemon --stacktrace assembleDebug
 
-      # Disponibilizar APK
+      # Publicar APK
       - name: Enviar APK
         uses: actions/upload-artifact@v4
         with:
