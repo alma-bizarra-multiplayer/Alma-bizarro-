@@ -29,12 +29,15 @@ jobs:
           accept-android-sdk-licenses: 'true'
           log-accepted-android-sdk-licenses: 'false'
 
-      - name: Instalar componentes Android necessários
+      - name: Aceitar licenças e instalar Android SDK
         shell: bash
         run: |
           set -e
 
+          yes | sdkmanager --licenses
+
           sdkmanager --install \
+            "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
 
@@ -54,7 +57,9 @@ jobs:
           echo "$RUNNER_TEMP/gradle-8.9/bin" >> "$GITHUB_PATH"
 
       - name: Verificar ferramentas
+        shell: bash
         run: |
+          set -e
           java -version
           gradle --version
           sdkmanager --version
@@ -75,7 +80,7 @@ jobs:
             HTML_FILE="Alma_Bizarra_3D_carregamento_direto_rotacao_audio.html"
           else
             HTML_FILE=$(find . -maxdepth 3 -type f -iname "*.html" \
-              ! -path "./.git/*" | head -n 1)
+              ! -path "./.git/*" | sort | head -n 1)
           fi
 
           if [ -z "$HTML_FILE" ]; then
@@ -98,9 +103,14 @@ jobs:
           cp "$HTML_FILE" app/src/main/assets/index.html
           cp star_platinum.png app/src/main/res/drawable-nodpi/star_platinum.png
 
+          test -s app/src/main/assets/index.html
+          test -s app/src/main/res/drawable-nodpi/star_platinum.png
+
       - name: Criar configurações Gradle
         shell: bash
         run: |
+          set -e
+
           cat > settings.gradle <<'EOF'
           pluginManagement {
               repositories {
@@ -155,6 +165,8 @@ jobs:
       - name: Criar AndroidManifest
         shell: bash
         run: |
+          set -e
+
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
@@ -165,8 +177,8 @@ jobs:
                   android:label="Alma Bizarra 3D"
                   android:theme="@android:style/Theme.Material.Light.NoActionBar"
                   android:usesCleartextTraffic="true"
-                  android:icon="@drawable/star_platinum"
-                  android:roundIcon="@drawable/star_platinum">
+                  android:hardwareAccelerated="true"
+                  android:icon="@drawable/star_platinum">
 
                   <activity
                       android:name=".MainActivity"
@@ -186,6 +198,8 @@ jobs:
       - name: Criar MainActivity
         shell: bash
         run: |
+          set -e
+
           cat > app/src/main/java/com/almabizarra/game/MainActivity.java <<'EOF'
           package com.almabizarra.game;
 
@@ -197,6 +211,7 @@ jobs:
           import android.webkit.WebView;
           import android.webkit.WebViewClient;
           import android.webkit.WebChromeClient;
+          import android.util.Log;
 
           public class MainActivity extends Activity {
 
@@ -222,15 +237,14 @@ jobs:
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
 
-                  hideSystemUI();
-
                   try {
+                      hideSystemUI();
+
                       webView = new WebView(this);
 
                       WebSettings settings = webView.getSettings();
                       settings.setJavaScriptEnabled(true);
                       settings.setDomStorageEnabled(true);
-                      settings.setDatabaseEnabled(true);
                       settings.setAllowFileAccess(true);
                       settings.setAllowContentAccess(true);
                       settings.setMediaPlaybackRequiresUserGesture(false);
@@ -243,12 +257,8 @@ jobs:
                       webView.loadUrl("file:///android_asset/index.html");
 
                   } catch (Exception e) {
-                      android.util.Log.e(
-                          "ALMA_BIZARRA",
-                          "Erro ao iniciar WebView",
-                          e
-                      );
-                      throw e;
+                      Log.e("ALMA_BIZARRA", "Erro ao iniciar o jogo", e);
+                      throw new RuntimeException("Falha ao iniciar Alma Bizarra 3D", e);
                   }
               }
 
@@ -274,7 +284,6 @@ jobs:
               protected void onDestroy() {
                   if (webView != null) {
                       webView.stopLoading();
-                      webView.loadUrl("about:blank");
                       webView.destroy();
                       webView = null;
                   }
@@ -285,7 +294,23 @@ jobs:
           EOF
 
       - name: Compilar APK
-        run: gradle --no-daemon assembleDebug
+        shell: bash
+        run: |
+          gradle --no-daemon --stacktrace --warning-mode all assembleDebug
+
+      - name: Verificar APK
+        shell: bash
+        run: |
+          set -e
+
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERRO: APK não foi gerado!"
+            exit 1
+          fi
+
+          ls -lh "$APK"
 
       - name: Preparar APK
         shell: bash
