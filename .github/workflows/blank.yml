@@ -1,4 +1,3 @@
-
 name: Build Alma Bizarra 3D APK
 
 on:
@@ -30,10 +29,17 @@ jobs:
         run: |
           set -euo pipefail
 
-          HTML="Alma_Bizarra_3D_ADM_COMBOS_RECARGA_v9.html"
+          HTML=$(find . -maxdepth 2 -type f \
+            -iname "Alma_Bizarra_3D_carregamento_direto_rotacao_audio.html" \
+            ! -path "./.git/*" | head -n 1 || true)
 
-          if [ ! -f "$HTML" ]; then
-            echo "ERRO: $HTML não encontrado na raiz do repositório."
+          if [ -z "$HTML" ]; then
+            HTML=$(find . -maxdepth 2 -type f -iname "*.html" \
+              ! -path "./.git/*" | head -n 1 || true)
+          fi
+
+          if [ -z "$HTML" ]; then
+            echo "ERRO: Arquivo HTML não encontrado."
             exit 1
           fi
 
