@@ -30,12 +30,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          HTML=$(find . -maxdepth 2 -type f \
-            -iname "Alma_Bizarra_3D_Spin_Hamon_Final_3.html" \
-            ! -path "./.git/*" | head -n 1 || true)
+          HTML="Alma_Bizarra_3D_ADM_COMBOS_RECARGA_v9.html"
 
-          if [ -z "$HTML" ]; then
-            echo "ERRO: Alma_Bizarra_3D_Spin_Hamon_Final_3.html não encontrado."
+          if [ ! -f "$HTML" ]; then
+            echo "ERRO: $HTML não encontrado na raiz do repositório."
             exit 1
           fi
 
