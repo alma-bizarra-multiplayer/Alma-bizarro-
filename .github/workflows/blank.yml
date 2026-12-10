@@ -15,193 +15,86 @@ jobs:
     name: Construir APK Android
     runs-on: ubuntu-24.04
 
+    env:
+      ANDROID_HOME: /usr/local/lib/android/sdk
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
     steps:
-      - name: Baixar repositório
+      - name: Baixar arquivos do GitHub
         uses: actions/checkout@v4
 
-      - name: Configurar Java
+      - name: Configurar Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
 
-      - name: Verificar arquivos do jogo
+      - name: Corrigir e instalar Android SDK
         shell: bash
         run: |
           set -e
 
-          HTML="Alma_Bizarra_3D_v21.html"
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager | sort -V | tail -n 1)
 
-          if [ ! -f "$HTML" ]; then
-            HTML=$(find . -maxdepth 2 -type f -name "*.html" \
-              -not -path "./.git/*" | head -n 1)
-          fi
-
-          if [ -z "$HTML" ] || [ ! -f "$HTML" ]; then
-            echo "ERRO: arquivo HTML do jogo não encontrado."
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERRO: sdkmanager não encontrado!"
             exit 1
           fi
 
-          if [ ! -f "star_platinum.png" ]; then
-            echo "ERRO: star_platinum.png não encontrado na raiz."
-            exit 1
-          fi
+          chmod +x "$SDKMANAGER"
 
-          echo "Jogo encontrado: $HTML"
+          echo "Aceitando licenças Android..."
+          set +o pipefail
+          yes | "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" --licenses
+          set -o pipefail
 
+          echo "Instalando Android SDK 35..."
+
+          for attempt in 1 2 3; do
+            if "$SDKMANAGER" \
+              --sdk_root="$ANDROID_HOME" \
+              --install \
+              "platforms;android-35" \
+              "build-tools;35.0.0"; then
+              break
+            fi
+
+            if [ "$attempt" -eq 3 ]; then
+              echo "Falha ao instalar Android SDK."
+              exit 1
+            fi
+
+            sleep 10
+          done
+
+      - name: Preparar arquivos do jogo
+        run: |
           mkdir -p app/src/main/assets
           mkdir -p app/src/main/res/drawable
 
-          cp "$HTML" app/src/main/assets/index.html
-          cp "star_platinum.png" app/src/main/res/drawable/icon.png
+          cp Alma_Bizarra_3D_v21.html \
+            app/src/main/assets/index.html
 
-      - name: Criar projeto Android
-        shell: bash
-        run: |
-          mkdir -p app/src/main/java/com/almabizarra/game
-
-          cat > settings.gradle <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-
-          rootProject.name = "AlmaBizarra3D"
-          include(":app")
-          EOF
-
-          cat > build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application' version '8.7.3' apply false
-          }
-          EOF
-
-          cat > gradle.properties <<'EOF'
-          org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
-          android.useAndroidX=true
-          EOF
-
-          cat > app/build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application'
-          }
-
-          android {
-              namespace 'com.almabizarra.game'
-              compileSdk 35
-
-              defaultConfig {
-                  applicationId 'com.almabizarra.game'
-                  minSdk 23
-                  targetSdk 35
-                  versionCode 1
-                  versionName '1.0'
-              }
-          }
-          EOF
-
-          cat > app/src/main/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET"/>
-              <application
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
-                  android:label="Alma Bizarra 3D"
-                  android:icon="@drawable/icon"
-                  android:usesCleartextTraffic="true">
-                  <activity
-                      android:name=".MainActivity"
-                      android:screenOrientation="landscape"
-                      android:configChanges="orientation|screenSize|keyboardHidden"
-                      android:exported="true">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
-                      </intent-filter>
-                  </activity>
-              </application>
-          </manifest>
-          EOF
-
-          cat > app/src/main/java/com/almabizarra/game/MainActivity.java <<'EOF'
-          package com.almabizarra.game;
-
-          import android.app.Activity;
-          import android.os.Bundle;
-          import android.webkit.WebView;
-          import android.webkit.WebSettings;
-          import android.webkit.WebChromeClient;
-          import android.view.View;
-          import android.view.Window;
-          import android.view.WindowManager;
-
-          public class MainActivity extends Activity {
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-
-                  requestWindowFeature(Window.FEATURE_NO_TITLE);
-                  getWindow().setFlags(
-                      WindowManager.LayoutParams.FLAG_FULLSCREEN,
-                      WindowManager.LayoutParams.FLAG_FULLSCREEN
-                  );
-
-                  getWindow().getDecorView().setSystemUiVisibility(
-                      View.SYSTEM_UI_FLAG_FULLSCREEN |
-                      View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
-                      View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
-                      View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
-                      View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
-                      View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                  );
-
-                  WebView webView = new WebView(this);
-                  WebSettings settings = webView.getSettings();
-
-                  settings.setJavaScriptEnabled(true);
-                  settings.setDomStorageEnabled(true);
-                  settings.setDatabaseEnabled(true);
-                  settings.setAllowFileAccess(true);
-                  settings.setMediaPlaybackRequiresUserGesture(false);
-
-                  webView.setWebChromeClient(new WebChromeClient());
-                  webView.loadUrl("file:///android_asset/index.html");
-
-                  setContentView(webView);
-              }
-          }
-          EOF
+          cp star_platinum.png \
+            app/src/main/res/drawable/icon.png
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.9
+          gradle-version: '8.9'
 
       - name: Construir APK
-        run: gradle assembleDebug
-
-      - name: Verificar APK
-        shell: bash
         run: |
-          if [ ! -f app/build/outputs/apk/debug/app-debug.apk ]; then
-            echo "ERRO: APK não foi gerado."
-            exit 1
-          fi
+          gradle --no-daemon --stacktrace assembleDebug
 
-      - name: Publicar APK
+      - name: Enviar APK
         uses: actions/upload-artifact@v4
         with:
           name: Alma-Bizarra-3D-APK
