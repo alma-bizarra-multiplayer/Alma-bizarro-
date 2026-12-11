@@ -29,7 +29,9 @@ jobs:
         id: game
         shell: bash
         run: |
-          if [ -f "Alma_Bizarra_3D_v26.html" ]; then
+          if [ -f "Alma_Bizarra_3D_v28.html" ]; then
+            HTML="Alma_Bizarra_3D_v28.html"
+          elif [ -f "Alma_Bizarra_3D_v26.html" ]; then
             HTML="Alma_Bizarra_3D_v26.html"
           elif [ -f "Alma_Bizarra_3D_carregamento_direto_rotacao_audio.html" ]; then
             HTML="Alma_Bizarra_3D_carregamento_direto_rotacao_audio.html"
