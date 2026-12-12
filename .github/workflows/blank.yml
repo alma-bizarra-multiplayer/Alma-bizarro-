@@ -1,5 +1,5 @@
 
-name: Build Alma Bizarra 3D APK
+name: Build Alma Bizarra 3D v30 APK
 
 on:
   workflow_dispatch:
@@ -13,10 +13,10 @@ permissions:
 jobs:
   build:
     name: Construir APK Android
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar projeto
+      - name: Baixar repositório
         uses: actions/checkout@v4
 
       - name: Configurar Java 17
@@ -25,100 +25,27 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Encontrar jogo HTML
-        id: game
-        shell: bash
-        run: |
-          set -e
-
-          if [ -f "Alma_Bizarra_3D_v29.html" ]; then
-            HTML="Alma_Bizarra_3D_v29.html"
-          elif [ -f "Alma_Bizarra_3D_v28.html" ]; then
-            HTML="Alma_Bizarra_3D_v28.html"
-          elif [ -f "Alma_Bizarra_3D_v26.html" ]; then
-            HTML="Alma_Bizarra_3D_v26.html"
-          elif [ -f "Alma_Bizarra_3D_carregamento_direto_rotacao_audio.html" ]; then
-            HTML="Alma_Bizarra_3D_carregamento_direto_rotacao_audio.html"
-          else
-            HTML=$(find . -maxdepth 1 -type f -iname "*.html" | head -n 1)
-          fi
-
-          if [ -z "$HTML" ]; then
-            echo "ERRO: Nenhum arquivo HTML encontrado."
-            exit 1
-          fi
-
-          echo "Jogo selecionado: $HTML"
-          echo "html=$HTML" >> "$GITHUB_OUTPUT"
-
-      - name: Verificar imagem do jogo
-        shell: bash
-        run: |
-          set -e
-
-          if [ ! -f "star_platinum.png" ]; then
-            echo "ERRO: star_platinum.png não encontrado na raiz."
-            exit 1
-          fi
-
-          file star_platinum.png
-
-      - name: Instalar Android SDK limpo
-        shell: bash
-        run: |
-          set -e
-
-          export ANDROID_SDK_ROOT="$HOME/android-sdk"
-          export ANDROID_HOME="$ANDROID_SDK_ROOT"
-
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
-          echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-
-          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
-          mkdir -p "$ANDROID_SDK_ROOT/licenses"
-
-          cd "$RUNNER_TEMP"
-
-          curl -fL --retry 5 --retry-all-errors \
-            -o commandlinetools.zip \
-            https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip
-
-          unzip -q commandlinetools.zip
-
-          rm -rf "$ANDROID_SDK_ROOT/cmdline-tools/latest"
-          mv cmdline-tools "$ANDROID_SDK_ROOT/cmdline-tools/latest"
-
-          chmod +x "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-
-          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --version
-
-      - name: Aceitar licenças Android
-        shell: bash
-        run: |
-          set -e
-
-          SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-
-          yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses || true
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Instalar componentes Android
-        shell: bash
         run: |
-          set -e
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses
 
-          SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+      - name: Verificar arquivos do jogo
+        run: |
+          if [ ! -f "Alma_Bizarra_3D_v30.html" ]; then
+            echo "ERRO: Alma_Bizarra_3D_v30.html não foi encontrado na raiz do repositório."
+            exit 1
+          fi
 
-          "$SDKMANAGER" \
-            --sdk_root="$ANDROID_SDK_ROOT" \
-            --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
+          if [ ! -f "star_platinum.png" ]; then
+            echo "ERRO: star_platinum.png não foi encontrado na raiz do repositório."
+            exit 1
+          fi
 
-          echo "Componentes Android instalados!"
-          "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --list_installed
+          echo "Arquivos encontrados!"
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -126,16 +53,12 @@ jobs:
           gradle-version: '8.9'
 
       - name: Criar projeto Android
-        shell: bash
         run: |
-          set -e
-
           mkdir -p app/src/main/assets
           mkdir -p app/src/main/java/com/almabizarra/game
-          mkdir -p app/src/main/res/mipmap-nodpi
+          mkdir -p app/src/main/res/values
 
-          cp "${{ steps.game.outputs.html }}" app/src/main/assets/index.html
-          cp star_platinum.png app/src/main/res/mipmap-nodpi/ic_launcher.png
+          cp Alma_Bizarra_3D_v30.html app/src/main/assets/index.html
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -154,8 +77,8 @@ jobs:
               }
           }
 
-          rootProject.name = "AlmaBizarra"
-          include ':app'
+          rootProject.name = "AlmaBizarra3D"
+          include(":app")
           EOF
 
           cat > build.gradle <<'EOF'
@@ -168,6 +91,7 @@ jobs:
           org.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
           org.gradle.parallel=true
           android.useAndroidX=true
+          android.nonTransitiveRClass=true
           EOF
 
           cat > app/build.gradle <<'EOF'
@@ -182,9 +106,18 @@ jobs:
               defaultConfig {
                   applicationId 'com.almabizarra.game'
                   minSdk 23
-                  targetSdk 35
-                  versionCode 29
-                  versionName '29.0'
+                  targetSdk 32
+                  versionCode 30
+                  versionName '30.0'
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+                  debug {
+                      debuggable true
+                  }
               }
 
               compileOptions {
@@ -194,23 +127,42 @@ jobs:
           }
           EOF
 
+          cat > app/src/main/res/values/styles.xml <<'EOF'
+          <resources>
+              <style name="GameTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+                  <item name="android:fontFamily">sans</item>
+                  <item name="android:colorAccent">#FFD23B</item>
+                  <item name="android:windowActionModeOverlay">true</item>
+                  <item name="android:windowNoTitle">true</item>
+                  <item name="android:windowFullscreen">true</item>
+                  <item name="android:windowBackground">#07050D</item>
+                  <item name="android:navigationBarColor">#07050D</item>
+                  <item name="android:statusBarColor">#07050D</item>
+              </style>
+          </resources>
+          EOF
+
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
               <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
               <application
                   android:allowBackup="true"
                   android:label="Alma Bizarra 3D"
                   android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
+                  android:theme="@style/GameTheme"
+                  android:hardwareAccelerated="true"
                   android:usesCleartextTraffic="true"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  android:supportsRtl="true">
 
                   <activity
                       android:name=".MainActivity"
-                      android:exported="true"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
                       android:screenOrientation="landscape"
-                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      android:exported="true">
 
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
@@ -227,23 +179,19 @@ jobs:
 
           import android.app.Activity;
           import android.os.Bundle;
-          import android.webkit.WebSettings;
-          import android.webkit.WebView;
-          import android.webkit.WebViewClient;
           import android.view.View;
           import android.view.Window;
           import android.view.WindowManager;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
 
           public class MainActivity extends Activity {
 
-              private WebView webView;
+              private WebView gameView;
 
-              @Override
-              protected void onCreate(Bundle savedInstanceState) {
-                  super.onCreate(savedInstanceState);
-
-                  requestWindowFeature(Window.FEATURE_NO_TITLE);
-
+              private void ativarTelaCheia() {
                   getWindow().setFlags(
                       WindowManager.LayoutParams.FLAG_FULLSCREEN,
                       WindowManager.LayoutParams.FLAG_FULLSCREEN
@@ -253,32 +201,54 @@ jobs:
                       View.SYSTEM_UI_FLAG_FULLSCREEN
                       | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                       | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                      | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                       | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                       | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                      | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                   );
+              }
 
-                  webView = new WebView(this);
-                  setContentView(webView);
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
 
-                  WebSettings settings = webView.getSettings();
+                  ativarTelaCheia();
+
+                  gameView = new WebView(this);
+                  gameView.setBackgroundColor(0xFF07050D);
+
+                  WebSettings settings = gameView.getSettings();
                   settings.setJavaScriptEnabled(true);
                   settings.setDomStorageEnabled(true);
                   settings.setDatabaseEnabled(true);
                   settings.setAllowFileAccess(true);
                   settings.setAllowContentAccess(true);
                   settings.setMediaPlaybackRequiresUserGesture(false);
-                  settings.setLoadsImagesAutomatically(true);
                   settings.setJavaScriptCanOpenWindowsAutomatically(true);
+                  settings.setSupportMultipleWindows(false);
+                  settings.setLoadsImagesAutomatically(true);
+                  settings.setMixedContentMode(
+                      WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                  );
 
-                  webView.setWebViewClient(new WebViewClient());
-                  webView.loadUrl("file:///android_asset/index.html");
+                  gameView.setWebViewClient(new WebViewClient());
+                  gameView.setWebChromeClient(new WebChromeClient());
+
+                  setContentView(gameView);
+                  gameView.loadUrl("file:///android_asset/index.html");
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) {
+                      ativarTelaCheia();
+                  }
               }
 
               @Override
               public void onBackPressed() {
-                  if (webView != null && webView.canGoBack()) {
-                      webView.goBack();
+                  if (gameView != null && gameView.canGoBack()) {
+                      gameView.goBack();
                   } else {
                       super.onBackPressed();
                   }
@@ -286,37 +256,83 @@ jobs:
 
               @Override
               protected void onDestroy() {
-                  if (webView != null) {
-                      webView.destroy();
+                  if (gameView != null) {
+                      gameView.destroy();
+                      gameView = null;
                   }
                   super.onDestroy();
               }
           }
           EOF
 
-      - name: Compilar APK
-        shell: bash
+      - name: Gerar ícones com star_platinum.png
         run: |
-          set -e
+          python3 -m pip install --user Pillow
+
+          mkdir -p app/src/main/res/mipmap-mdpi
+          mkdir -p app/src/main/res/mipmap-hdpi
+          mkdir -p app/src/main/res/mipmap-xhdpi
+          mkdir -p app/src/main/res/mipmap-xxhdpi
+          mkdir -p app/src/main/res/mipmap-xxxhdpi
+
+          python3 - <<'PY'
+          from PIL import Image
+
+          source = Image.open("star_platinum.png").convert("RGBA")
+
+          sizes = {
+              "mdpi": 48,
+              "hdpi": 72,
+              "xhdpi": 96,
+              "xxhdpi": 144,
+              "xxxhdpi": 192
+          }
+
+          for density, size in sizes.items():
+              image = source.copy()
+              image.thumbnail((size, size), Image.Resampling.LANCZOS)
+
+              canvas = Image.new("RGBA", (size, size), (7, 5, 13, 255))
+              x = (size - image.width) // 2
+              y = (size - image.height) // 2
+              canvas.alpha_composite(image, (x, y))
+
+              output = f"app/src/main/res/mipmap-{density}/ic_launcher.png"
+              canvas.save(output, "PNG")
+              print("Ícone criado:", output)
+          PY
+
+      - name: Validar arquivos do projeto
+        run: |
+          test -s app/src/main/assets/index.html
+          test -s app/src/main/AndroidManifest.xml
+          test -s app/src/main/java/com/almabizarra/game/MainActivity.java
+          test -s app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          echo "Projeto Android validado!"
+
+      - name: Construir APK
+        run: |
           gradle --no-daemon --stacktrace assembleDebug
 
       - name: Verificar APK
-        shell: bash
         run: |
-          set -e
-
           APK="app/build/outputs/apk/debug/app-debug.apk"
 
-          if [ ! -f "$APK" ]; then
+          if [ ! -s "$APK" ]; then
             echo "ERRO: APK não foi gerado."
             exit 1
           fi
 
-          ls -lh "$APK"
+          mkdir -p output
+          cp "$APK" output/Alma-Bizarra-3D-v30.apk
 
-      - name: Enviar APK
+          echo "APK gerado com sucesso!"
+          ls -lh output/Alma-Bizarra-3D-v30.apk
+
+      - name: Enviar APK para download
         uses: actions/upload-artifact@v4
         with:
-          name: Alma-Bizarra-3D-v29-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Alma-Bizarra-3D-v30-APK
+          path: output/Alma-Bizarra-3D-v30.apk
           if-no-files-found: error
+          retention-days: 30
