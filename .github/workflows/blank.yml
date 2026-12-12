@@ -25,72 +25,54 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Instala somente as ferramentas de linha de comando.
-      # Os pacotes Android serão instalados separadamente abaixo.
       - name: Preparar Android SDK
         uses: android-actions/setup-android@v4
         with:
           packages: ''
           accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
 
-      - name: Instalar componentes Android SDK
+      - name: Instalar Android SDK
         shell: bash
         run: |
           set -euo pipefail
 
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-
-          SDKMANAGER="$(command -v sdkmanager)"
+          SDK="$ANDROID_HOME"
+          SDKMANAGER="$(find "$SDK/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
 
           if [ -z "$SDKMANAGER" ]; then
-            echo "ERRO: sdkmanager não encontrado!"
+            echo "ERRO: sdkmanager não encontrado"
             exit 1
           fi
 
-          echo "Usando: $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK" --licenses || true
 
-          "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" \
-            --install \
+          "$SDKMANAGER" --sdk_root="$SDK" --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-          echo "Verificando instalação..."
-          test -d "$ANDROID_SDK_ROOT/platform-tools"
-          test -d "$ANDROID_SDK_ROOT/platforms/android-35"
-          test -d "$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          test -d "$SDK/platform-tools"
+          test -d "$SDK/platforms/android-35"
+          test -d "$SDK/build-tools/35.0.0"
 
-          echo "Android SDK instalado com sucesso!"
+          echo "Android SDK configurado!"
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Verificar arquivos necessários
-        shell: bash
+      - name: Verificar arquivos
         run: |
           set -e
+          test -f Alma_Bizarra_3D_v31.html
+          test -f star_platinum.png
 
-          if [ ! -f "Alma_Bizarra_3D_v30.html" ]; then
-            echo "ERRO: Alma_Bizarra_3D_v30.html não encontrado na raiz!"
-            exit 1
-          fi
-
-          if [ ! -f "star_platinum.png" ]; then
-            echo "ERRO: star_platinum.png não encontrado na raiz!"
-            exit 1
-          fi
-
-          echo "Arquivos encontrados!"
-
-      - name: Instalar ferramenta de ícones
+      - name: Instalar Pillow
         run: |
           python3 -m pip install --upgrade Pillow
 
-      - name: Criar estrutura Android
+      - name: Criar projeto Android
         shell: bash
         run: |
           set -euo pipefail
@@ -98,11 +80,11 @@ jobs:
           mkdir -p app/src/main/assets
           mkdir -p app/src/main/java/com/almabizarra/game
 
-          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
-            mkdir -p "app/src/main/res/mipmap-$density"
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            mkdir -p "app/src/main/res/mipmap-$d"
           done
 
-          cp Alma_Bizarra_3D_v30.html app/src/main/assets/index.html
+          cp Alma_Bizarra_3D_v31.html app/src/main/assets/index.html
 
           cat > settings.gradle <<'EOF'
           pluginManagement {
@@ -150,8 +132,8 @@ jobs:
                   applicationId 'com.almabizarra.game'
                   minSdk 23
                   targetSdk 32
-                  versionCode 30
-                  versionName '30.0'
+                  versionCode 31
+                  versionName '31.0'
               }
 
               compileOptions {
@@ -163,8 +145,7 @@ jobs:
 
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-
-              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.INTERNET"/>
 
               <application
                   android:allowBackup="true"
@@ -180,10 +161,9 @@ jobs:
                       android:configChanges="orientation|screenSize|keyboardHidden">
 
                       <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
                       </intent-filter>
-
                   </activity>
               </application>
           </manifest>
@@ -201,7 +181,6 @@ jobs:
           import android.webkit.WebViewClient;
 
           public class MainActivity extends Activity {
-
               private WebView webView;
 
               @Override
@@ -221,7 +200,6 @@ jobs:
                   setContentView(webView);
 
                   WebSettings settings = webView.getSettings();
-
                   settings.setJavaScriptEnabled(true);
                   settings.setDomStorageEnabled(true);
                   settings.setDatabaseEnabled(true);
@@ -234,7 +212,6 @@ jobs:
 
                   webView.setWebViewClient(new WebViewClient());
                   webView.setWebChromeClient(new WebChromeClient());
-
                   webView.loadUrl("file:///android_asset/index.html");
               }
 
@@ -258,15 +235,12 @@ jobs:
           }
           EOF
 
-      - name: Gerar ícones do jogo
-        shell: bash
+      - name: Gerar ícones
         run: |
-          set -e
-
           python3 - <<'PY'
           from PIL import Image
 
-          source = Image.open("star_platinum.png").convert("RGBA")
+          img = Image.open("star_platinum.png").convert("RGBA")
 
           sizes = {
               "mdpi": 48,
@@ -277,51 +251,31 @@ jobs:
           }
 
           for density, size in sizes.items():
-              folder = f"app/src/main/res/mipmap-{density}"
-              icon = source.resize(
-                  (size, size),
-                  Image.Resampling.LANCZOS
-              )
-              icon.save(f"{folder}/ic_launcher.png")
+              output = f"app/src/main/res/mipmap-{density}/ic_launcher.png"
+              img.resize((size, size), Image.Resampling.LANCZOS).save(output)
 
           print("Ícones criados!")
           PY
 
-      - name: Verificar estrutura do projeto
+      - name: Verificar projeto
         run: |
           set -e
-
           test -f app/src/main/assets/index.html
           test -f app/src/main/AndroidManifest.xml
           test -f app/src/main/java/com/almabizarra/game/MainActivity.java
-          test -f app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
-
-          echo "Projeto Android pronto!"
 
       - name: Compilar APK
-        shell: bash
         run: |
-          set -euo pipefail
-
           gradle --no-daemon --stacktrace assembleDebug
 
-      - name: Verificar APK gerado
+      - name: Verificar APK
         run: |
-          set -e
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
 
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-
-          if [ ! -s "$APK" ]; then
-            echo "ERRO: APK não foi gerado!"
-            exit 1
-          fi
-
-          echo "APK criado:"
-          ls -lh "$APK"
-
-      - name: Disponibilizar APK
+      - name: Enviar APK
         uses: actions/upload-artifact@v4
         with:
-          name: Alma-Bizarra-3D-v30-APK
+          name: Alma-Bizarra-3D-v31-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
