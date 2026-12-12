@@ -25,46 +25,82 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+      # Instala somente as ferramentas de linha de comando.
+      # Os pacotes Android serão instalados separadamente abaixo.
+      - name: Preparar Android SDK
+        uses: android-actions/setup-android@v4
         with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
+          packages: ''
           accept-android-sdk-licenses: true
+          log-accepted-android-sdk-licenses: false
+
+      - name: Instalar componentes Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+
+          SDKMANAGER="$(command -v sdkmanager)"
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERRO: sdkmanager não encontrado!"
+            exit 1
+          fi
+
+          echo "Usando: $SDKMANAGER"
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" \
+            --install \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+          echo "Verificando instalação..."
+          test -d "$ANDROID_SDK_ROOT/platform-tools"
+          test -d "$ANDROID_SDK_ROOT/platforms/android-35"
+          test -d "$ANDROID_SDK_ROOT/build-tools/35.0.0"
+
+          echo "Android SDK instalado com sucesso!"
 
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Verificar arquivos do jogo
+      - name: Verificar arquivos necessários
+        shell: bash
         run: |
-          test -f Alma_Bizarra_3D_v30.html || {
-            echo "ERRO: Alma_Bizarra_3D_v30.html não encontrado!"
+          set -e
+
+          if [ ! -f "Alma_Bizarra_3D_v30.html" ]; then
+            echo "ERRO: Alma_Bizarra_3D_v30.html não encontrado na raiz!"
             exit 1
-          }
+          fi
 
-          test -f star_platinum.png || {
-            echo "ERRO: star_platinum.png não encontrado!"
+          if [ ! -f "star_platinum.png" ]; then
+            echo "ERRO: star_platinum.png não encontrado na raiz!"
             exit 1
-          }
+          fi
 
-      - name: Instalar Pillow
-        run: |
-          python3 -m pip install --upgrade pip
-          python3 -m pip install Pillow
+          echo "Arquivos encontrados!"
 
-      - name: Criar projeto Android
+      - name: Instalar ferramenta de ícones
         run: |
+          python3 -m pip install --upgrade Pillow
+
+      - name: Criar estrutura Android
+        shell: bash
+        run: |
+          set -euo pipefail
+
           mkdir -p app/src/main/assets
           mkdir -p app/src/main/java/com/almabizarra/game
-          mkdir -p app/src/main/res/mipmap-hdpi
-          mkdir -p app/src/main/res/mipmap-mdpi
-          mkdir -p app/src/main/res/mipmap-xhdpi
-          mkdir -p app/src/main/res/mipmap-xxhdpi
-          mkdir -p app/src/main/res/mipmap-xxxhdpi
+
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            mkdir -p "app/src/main/res/mipmap-$density"
+          done
 
           cp Alma_Bizarra_3D_v30.html app/src/main/assets/index.html
 
@@ -133,14 +169,15 @@ jobs:
               <application
                   android:allowBackup="true"
                   android:label="Alma Bizarra 3D"
-                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
-                  android:usesCleartextTraffic="true">
+                  android:icon="@mipmap/ic_launcher"
+                  android:usesCleartextTraffic="true"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
 
                   <activity
                       android:name=".MainActivity"
-                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:exported="true"
                       android:screenOrientation="landscape"
-                      android:exported="true">
+                      android:configChanges="orientation|screenSize|keyboardHidden">
 
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
@@ -164,6 +201,7 @@ jobs:
           import android.webkit.WebViewClient;
 
           public class MainActivity extends Activity {
+
               private WebView webView;
 
               @Override
@@ -183,6 +221,7 @@ jobs:
                   setContentView(webView);
 
                   WebSettings settings = webView.getSettings();
+
                   settings.setJavaScriptEnabled(true);
                   settings.setDomStorageEnabled(true);
                   settings.setDatabaseEnabled(true);
@@ -207,11 +246,23 @@ jobs:
                       super.onBackPressed();
                   }
               }
+
+              @Override
+              protected void onDestroy() {
+                  if (webView != null) {
+                      webView.destroy();
+                      webView = null;
+                  }
+                  super.onDestroy();
+              }
           }
           EOF
 
-      - name: Criar ícones do aplicativo
+      - name: Gerar ícones do jogo
+        shell: bash
         run: |
+          set -e
+
           python3 - <<'PY'
           from PIL import Image
 
@@ -227,26 +278,48 @@ jobs:
 
           for density, size in sizes.items():
               folder = f"app/src/main/res/mipmap-{density}"
-              icon = source.resize((size, size), Image.Resampling.LANCZOS)
+              icon = source.resize(
+                  (size, size),
+                  Image.Resampling.LANCZOS
+              )
               icon.save(f"{folder}/ic_launcher.png")
+
+          print("Ícones criados!")
           PY
 
-      - name: Compilar APK
+      - name: Verificar estrutura do projeto
         run: |
+          set -e
+
+          test -f app/src/main/assets/index.html
+          test -f app/src/main/AndroidManifest.xml
+          test -f app/src/main/java/com/almabizarra/game/MainActivity.java
+          test -f app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+
+          echo "Projeto Android pronto!"
+
+      - name: Compilar APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
           gradle --no-daemon --stacktrace assembleDebug
 
-      - name: Verificar APK
+      - name: Verificar APK gerado
         run: |
+          set -e
+
           APK="app/build/outputs/apk/debug/app-debug.apk"
 
-          if [ ! -f "$APK" ]; then
+          if [ ! -s "$APK" ]; then
             echo "ERRO: APK não foi gerado!"
             exit 1
           fi
 
+          echo "APK criado:"
           ls -lh "$APK"
 
-      - name: Enviar APK
+      - name: Disponibilizar APK
         uses: actions/upload-artifact@v4
         with:
           name: Alma-Bizarra-3D-v30-APK
